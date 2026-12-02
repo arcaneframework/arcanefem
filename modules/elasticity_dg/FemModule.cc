@@ -42,6 +42,17 @@ compute()
   if (m_global_iteration() > 0)
     subDomain()->timeLoopMng()->stopComputeLoop(true);
 
+  if(m_assemble_linear_system){
+    _assembleLinearSystem();
+  }
+  if(m_solve_linear_system){
+    _solve();
+    _updateVariables();
+  }
+  if(m_cross_validation){
+    _validateResults();
+  }
+
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "compute", elapsedTime);
 }
@@ -86,6 +97,72 @@ _getOtherParameters()
   m_cross_validation = options()->hasSolutionComparisonFile();
   m_solve_linear_system = options()->solveLinearSystem();
 }
+
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief assembles the linear system for the FEM simulation.
+ */
+/*---------------------------------------------------------------------------*/
+
+void FemModuleElasticityDG::
+_assembleLinearSystem()
+{
+  info() << "[ArcaneFem-Info] Started module _assembleLinearSystem()";
+  Real elapsedTime = platform::getRealTime();
+
+  elapsedTime = platform::getRealTime() - elapsedTime;
+  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(),"assemble-linear-system", elapsedTime);
+}
+
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief Solves the linear system for the FEM simulation.
+ */
+/*---------------------------------------------------------------------------*/
+
+void FemModuleElasticityDG::
+_solve()
+{
+  info() << "[ArcaneFem-Info] Started module _solve()";
+  Real elapsedTime = platform::getRealTime();
+
+  elapsedTime = platform::getRealTime() - elapsedTime;
+  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(),"solve-linear-system", elapsedTime);
+}
+
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief updates the FEM variables after solving the linear system.
+ */
+/*---------------------------------------------------------------------------*/
+
+void FemModuleElasticityDG::
+_updateVariables()
+{
+  info() << "[ArcaneFem-Info] Started module _updateVariables()";
+  Real elapsedTime = platform::getRealTime();
+
+
+  elapsedTime = platform::getRealTime() - elapsedTime;
+  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(),"update-variables", elapsedTime);
+}
+
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief validates the results of the FEM simulation.
+ */
+/*---------------------------------------------------------------------------*/
+
+void FemModuleElasticityDG::
+_validateResults()
+{
+  info() << "[ArcaneFem-Info] Started module _validateResults()";
+  Real elapsedTime = platform::getRealTime();
+
+  elapsedTime = platform::getRealTime() - elapsedTime;
+  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(),"validate-results", elapsedTime);
+}
+
 /*---------------------------------------------------------------------------*/
 /*---------------------------------------------------------------------------*/
 
