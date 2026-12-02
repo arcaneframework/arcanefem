@@ -54,7 +54,15 @@ class FemModuleElasticityDG
   Real mu;
   Real lambda;
 
+  // Other parameters
+  Real m_penalty = 0.0;
+  String m_matrix_format = "DOK";
+  bool m_assemble_linear_system = true;
+  bool m_solve_linear_system = true;
+  bool m_cross_validation = false;
+
   void _getMaterialParameters();
+  void _getOtherParameters();
 
 };
 

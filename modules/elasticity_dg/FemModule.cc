@@ -16,11 +16,6 @@
 /*---------------------------------------------------------------------------*/
 /**
  * @brief Initializes the FemModuleElasticityDG at the start of the simulation.
- *
- * This method is run at the beginning of simulation and performs the
- * initialization of the module, including reading options from the case file,
- * setting up the finite element method parameters, and preparing the degrees of
- * freedom (DoFs) on the mesh cells.
  */
 /*---------------------------------------------------------------------------*/
 
@@ -31,6 +26,7 @@ startInit()
   Real elapsedTime = platform::getRealTime();
 
   _getMaterialParameters();
+  _getOtherParameters();
 
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "initialize", elapsedTime);
@@ -46,15 +42,16 @@ compute()
   if (m_global_iteration() > 0)
     subDomain()->timeLoopMng()->stopComputeLoop(true);
 
-
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "compute", elapsedTime);
 }
 
-
 /*---------------------------------------------------------------------------*/
 /**
- * @brief Retrieves and sets the material parameters for the simulation.
+ * @brief Retrieves and calculates the material parameters for the simulation.
+ * 
+ * Parameters retrieved:  E (Youngs modulus) &  nu (Poission ratio ν)
+ * Calculated parms:  mu (Lamé parameter μ) &  lambda (Lamé parameter λ)
  */
 /*---------------------------------------------------------------------------*/
 
@@ -64,18 +61,31 @@ _getMaterialParameters()
   info() << "[ArcaneFem-Info] Started module _getMaterialParameters()";
   Real elapsedTime = platform::getRealTime();
 
-  E = options()->E(); // Youngs modulus
-  nu = options()->nu(); // Poission ratio ν
-
-  mu = (E / (2 * (1 + nu))); // lame parameter μ
-  lambda = E * nu / ((1 + nu) * (1 - 2 * nu)); // lame parameter λ
-
+  E = options()->E();
+  nu = options()->nu();
+  mu = (E / (2 * (1 + nu)));
+  lambda = E * nu / ((1 + nu) * (1 - 2 * nu));
   debug() << "[ArcaneFem-Info] Material parameters: E=" << E << ", nu=" << nu << ", mu=" << mu << ", lambda=" << lambda;
 
   elapsedTime = platform::getRealTime() - elapsedTime;
-  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(),"get-material-parameters", elapsedTime);
+  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "get-material-parameters", elapsedTime);
 }
 
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief Retrieves and sets the other parameters for the simulation.
+ */
+/*---------------------------------------------------------------------------*/
+
+void FemModuleElasticityDG::
+_getOtherParameters()
+{
+  m_penalty = options()->penalty();
+  m_matrix_format = options()->matrixFormat();
+  m_assemble_linear_system = options()->assembleLinearSystem();
+  m_cross_validation = options()->hasSolutionComparisonFile();
+  m_solve_linear_system = options()->solveLinearSystem();
+}
 /*---------------------------------------------------------------------------*/
 /*---------------------------------------------------------------------------*/
 
