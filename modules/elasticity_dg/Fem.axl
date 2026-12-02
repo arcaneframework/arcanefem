@@ -1,0 +1,23 @@
+<?xml version="1.0" ?>
+<module name="Fem" version="1.0">
+  <description>Symmetric interior penalty DG for linear elasticity</description>
+
+  <entry-points>
+    <entry-point method-name="compute" name="Compute" where="compute-loop" property="none" />
+    <entry-point method-name="startInit" name="StartInit" where="start-init" property="none" />
+  </entry-points>
+
+  <variables>
+    <variable field-name="node_coord" name="NodeCoord" data-type="real3" item-kind="node" dim="0">
+      <description>Node coordinates from Arcane variable</description>
+    </variable>
+  </variables>
+
+  <options>
+    <!-- Linear system service instance -->
+    <service-instance name="linear-system" type="Arcane::FemUtils::IDoFLinearSystemFactory" default="AlephLinearSystem" />
+
+    <!-- Boundary conditions service instance -->
+    <service-instance name = "boundary-conditions" type = "BC::IArcaneFemBC" optional = "true" default="FemBoundaryConditions" />
+  </options>
+</module>
