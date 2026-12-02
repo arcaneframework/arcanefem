@@ -30,6 +30,8 @@ startInit()
   info() << "[ArcaneFem-Info] Started module startInit()";
   Real elapsedTime = platform::getRealTime();
 
+  _getMaterialParameters();
+
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "initialize", elapsedTime);
 }
@@ -47,6 +49,31 @@ compute()
 
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "compute", elapsedTime);
+}
+
+
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief Retrieves and sets the material parameters for the simulation.
+ */
+/*---------------------------------------------------------------------------*/
+
+void FemModuleElasticityDG::
+_getMaterialParameters()
+{
+  info() << "[ArcaneFem-Info] Started module _getMaterialParameters()";
+  Real elapsedTime = platform::getRealTime();
+
+  E = options()->E(); // Youngs modulus
+  nu = options()->nu(); // Poission ratio ν
+
+  mu = (E / (2 * (1 + nu))); // lame parameter μ
+  lambda = E * nu / ((1 + nu) * (1 - 2 * nu)); // lame parameter λ
+
+  debug() << "[ArcaneFem-Info] Material parameters: E=" << E << ", nu=" << nu << ", mu=" << mu << ", lambda=" << lambda;
+
+  elapsedTime = platform::getRealTime() - elapsedTime;
+  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(),"get-material-parameters", elapsedTime);
 }
 
 /*---------------------------------------------------------------------------*/

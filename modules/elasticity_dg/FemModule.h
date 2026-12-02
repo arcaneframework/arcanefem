@@ -45,6 +45,17 @@ class FemModuleElasticityDG
 
   void startInit() override;
   void compute() override;
+
+  private:
+
+  // Material parameters
+  Real E;
+  Real nu;
+  Real mu;
+  Real lambda;
+
+  void _getMaterialParameters();
+
 };
 
 #endif

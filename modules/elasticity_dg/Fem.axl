@@ -14,6 +14,15 @@
   </variables>
 
   <options>
+
+    <!-- Material parameters -->
+    <simple name="E" type="real" default="0.0">
+      <description>Youngs Modulus of the material.</description>
+    </simple>
+    <simple name="nu" type="real" default="0.0">
+      <description>Poissons ratio of the material.</description>
+    </simple>
+
     <!-- Linear system service instance -->
     <service-instance name="linear-system" type="Arcane::FemUtils::IDoFLinearSystemFactory" default="AlephLinearSystem" />
 
