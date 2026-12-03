@@ -27,4 +27,10 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
     COMMAND ./Elasticity_dg
     ARGS
       inputs/square.2D.Cartesian.body-force.arc)
+
+  arcanefem_add_seq_test(NAME square_body_force-csr
+    COMMAND ./Elasticity_dg
+    ARGS
+      -A,//fem/matrix-format=CSR
+      inputs/square.2D.Cartesian.body-force.arc)
 endif()
