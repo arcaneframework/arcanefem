@@ -15,7 +15,10 @@
 
   <options>
 
-    <!-- Material parameters -->
+    <simple name = "f" type = "string[]" default="NULL NULL NULL" optional="true">
+      <description>Body force vector (space separated list).</description>
+    </simple>
+
     <simple name="E" type="real" default="0.0">
       <description>Youngs Modulus of the material.</description>
     </simple>

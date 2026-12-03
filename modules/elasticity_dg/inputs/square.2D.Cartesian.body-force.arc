@@ -21,5 +21,7 @@
   <fem>
     <E>10.0</E>
     <nu>0.0</nu>
+    <f>0.0 -1.0</f>
+    <solve-linear-system>false</solve-linear-system>
   </fem>
 </case>

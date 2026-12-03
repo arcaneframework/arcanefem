@@ -19,9 +19,10 @@
 #include "ArcaneFemFunctions.h"
 #include "FemDoFsOnCells.h"
 #include "CsrFormatMatrix.h"
-
+#include "MeshOperation.h"
 
 #include "Fem_axl.h"
+
 
 #include <arcane/ICaseMng.h>
 #include <arcane/ITimeLoopMng.h>
@@ -29,6 +30,7 @@
 #include <arcane/mesh/IncrementalItemConnectivity.h>
 
 #include <arcane/utils/PlatformUtils.h>
+#include <arcane/utils/FixedArray.h>
 
 #include <arcane/accelerator/core/IAcceleratorMng.h>
 #include <arcane/accelerator/core/RunQueue.h>
@@ -55,7 +57,9 @@ class FemModuleElasticityDG
   void startInit() override;
   void compute() override;
 
-  private:
+ private:
+
+  using QuadraturePoint = ArcaneFemFunctions::DgQuadraturePoint;
 
   DoFLinearSystem m_linear_system;
   IItemFamily* m_dof_family = nullptr;
@@ -68,12 +72,17 @@ class FemModuleElasticityDG
   Real mu;
   Real lambda;
 
+  Real3 m_body_force;
+  bool m_apply_body_force = false;
+
   // Other parameters
   Real m_penalty = 0.0;
   String m_matrix_format = "DOK";
 
   Int32 m_dimension = 2;
   Int32 m_nb_dof_per_cell = 3;
+
+  FixedArray<Real3, 6> _basisTractions2D(Real3 normal) const;
 
   // Boolean flags to control the execution
   bool m_assemble_linear_system = true;
@@ -86,10 +95,12 @@ class FemModuleElasticityDG
   void _initializeLinearSystem();
   void _buildCsrSparsity();
   void _assembleLinearSystem();
+  void _assembleCells();
+  void _assembleInteriorFaces();
+  void _assembleBoundaryFaces();
   void _solve();
   void _updateVariables();
   void _validateResults();
-
 };
 
 #endif

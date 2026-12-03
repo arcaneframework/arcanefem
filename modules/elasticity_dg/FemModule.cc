@@ -85,6 +85,17 @@ _getMaterialParameters()
   lambda = E * nu / ((1 + nu) * (1 - 2 * nu));
   debug() << "[ArcaneFem-Info] Material parameters: E=" << E << ", nu=" << nu << ", mu=" << mu << ", lambda=" << lambda;
 
+  // get bodyforce vector
+  const UniqueArray<String> f_string = options()->f();
+  info() << "[ArcaneFem-Info] Applying Bodyforce " << f_string;
+  for (Int32 i = 0; i < f_string.size(); ++i) {
+    m_body_force[i] = 0.0;
+    if (f_string[i] != "NULL") {
+      m_apply_body_force = true;
+      m_body_force[i] = std::stod(f_string[i].localstr());
+    }
+  }
+
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "get-material-parameters", elapsedTime);
 }
@@ -217,6 +228,75 @@ _buildCsrSparsity()
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "build-csr-sparsity", elapsedTime);
 }
 
+
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief Assembles the cell contributions to the linear system for the FEM simulation.
+ */
+/*---------------------------------------------------------------------------*/
+
+void FemModuleElasticityDG::
+_assembleCells()
+{
+  if (m_dimension != 2)
+    ARCANE_FATAL("DG elasticity cell assembly currently requires a 2D mesh.");
+
+  auto cell_dof = m_dofs_on_cells.cellDoFConnectivityView();
+  VariableDoFReal& rhs_values = m_linear_system.rhsVariable();
+  rhs_values.fill(0.0);
+
+  UniqueArray<QuadraturePoint> quadrature;
+
+  // Try with FixedArray or NumMatrix ?
+  const Real stiffness[4][4] = {
+    { lambda + 2.0 * mu, 0.0, 0.0, lambda },
+    { 0.0, mu, mu, 0.0 },
+    { 0.0, mu, mu, 0.0 },
+    { lambda, 0.0, 0.0, lambda + 2.0 * mu }
+  };
+
+  ENUMERATE_ (Cell, icell, allCells()) {
+    Cell cell = *icell;
+    Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
+    ArcaneFemFunctions::DgQuadrature::computeCellQuadrature2D(cell, m_node_coord, quadrature);
+    Real measure = 0.0;
+
+    for (const auto& qp : quadrature) {
+      measure += qp.weight;
+
+      // Apply body force if specified in the options 2D only
+      if (m_apply_body_force) {
+        Real3 relative = qp.point - centroid;
+        Real phi[3] = { 1.0, relative.x, relative.y };
+
+        for (Int32 i = 0; i < 3; ++i) {
+          rhs_values[cell_dof.dofId(cell, 2 * i)] += m_body_force[0] * phi[i] * qp.weight;
+          rhs_values[cell_dof.dofId(cell, 2 * i + 1)] += m_body_force[1] * phi[i] * qp.weight;
+        }
+      }
+    }
+
+    // Cell stiffness contribution: (sigma(u), grad(v))_K.
+    for (Int32 i = 0; i < 4; ++i) {
+      DoFLocalId row = cell_dof.dofId(cell, i + 2);
+
+      for (Int32 j = 0; j < 4; ++j) {
+        const Real value = measure * stiffness[i][j];
+
+        if (value == 0.0)
+          continue;
+
+        const DoFLocalId column = cell_dof.dofId(cell, j + 2);
+
+        if (m_matrix_format == "CSR")
+          m_csr_matrix.matrixAddValue(row, column, value);
+        else
+          m_linear_system.matrixAddValue(row, column, value);
+      }
+    }
+  }
+}
+
 /*---------------------------------------------------------------------------*/
 /**
  * @brief assembles the linear system for the FEM simulation.
@@ -230,6 +310,10 @@ _assembleLinearSystem()
   Real elapsedTime = platform::getRealTime();
 
   _buildCsrSparsity();
+  _assembleCells();
+
+  if (m_matrix_format == "CSR")
+   m_csr_matrix.translateToLinearSystem(m_linear_system, *subDomain()->acceleratorMng()->defaultQueue());
 
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "assemble-linear-system", elapsedTime);
