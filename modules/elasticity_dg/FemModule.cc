@@ -25,8 +25,13 @@ startInit()
   info() << "[ArcaneFem-Info] Started module startInit()";
   Real elapsedTime = platform::getRealTime();
 
+  m_dimension = mesh()->dimension();
+
   _getMaterialParameters();
   _getOtherParameters();
+
+  m_nb_dof_per_cell = (m_dimension + 1)*m_dimension; // 2D 6, 3D 12
+  m_dofs_on_cells.initialize(mesh(), m_nb_dof_per_cell);
 
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "initialize", elapsedTime);
@@ -43,6 +48,7 @@ compute()
     subDomain()->timeLoopMng()->stopComputeLoop(true);
 
   if(m_assemble_linear_system){
+    _initializeLinearSystem();
     _assembleLinearSystem();
   }
   if(m_solve_linear_system){
@@ -96,6 +102,40 @@ _getOtherParameters()
   m_assemble_linear_system = options()->assembleLinearSystem();
   m_cross_validation = options()->hasSolutionComparisonFile();
   m_solve_linear_system = options()->solveLinearSystem();
+}
+
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief Initializes the linear system for the FEM simulation.
+ */
+/*---------------------------------------------------------------------------*/
+
+void FemModuleElasticityDG::
+_initializeLinearSystem()
+{
+  info() << "[ArcaneFem-Info] Started module _initializeLinearSystem()";
+  Real elapsedTime = platform::getRealTime();
+
+  info() << "[ArcaneFem-Info] Matrix format used " << m_matrix_format;
+  m_linear_system.reset();
+  m_linear_system.setLinearSystemFactory(options()->linearSystem());
+
+  const String ls_service = options()->linearSystem.serviceName();
+  const eLinearSystemMatrixFormat ls_format = m_matrix_format == "CSR" ? eLinearSystemMatrixFormat::Csr : eLinearSystemMatrixFormat::DoK;
+
+  if (ls_service == "PetscLinearSystem" || ls_service == "HypreLinearSystem" ||
+      ls_service == "AlephLinearSystem" || ls_service == "AlinaLinearSystem") {
+    m_linear_system.initialize(subDomain(), acceleratorMng()->defaultRunner(), m_dofs_on_cells.dofFamily(), "Solver", ls_format);
+  }
+  else {
+    m_linear_system.initialize(subDomain(), acceleratorMng()->defaultRunner(), m_dofs_on_cells.dofFamily(), "Solver");
+  }
+
+  // Set solver command line arguments for PETSc if applicable
+  m_linear_system.setSolverCommandLineArguments(ArcaneFemFunctions::GeneralFunctions::getPetscFlagsFromCommandline(options()->petscFlags()));
+
+  elapsedTime = platform::getRealTime() - elapsedTime;
+  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "initialize-linear-system", elapsedTime);
 }
 
 /*---------------------------------------------------------------------------*/
