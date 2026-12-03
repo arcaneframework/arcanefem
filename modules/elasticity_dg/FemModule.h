@@ -25,7 +25,11 @@
 
 #include <arcane/ICaseMng.h>
 #include <arcane/ITimeLoopMng.h>
+
+#include <arcane/mesh/IncrementalItemConnectivity.h>
+
 #include <arcane/utils/PlatformUtils.h>
+
 #include <arcane/accelerator/core/IAcceleratorMng.h>
 #include <arcane/accelerator/core/RunQueue.h>
 
@@ -54,6 +58,7 @@ class FemModuleElasticityDG
   private:
 
   DoFLinearSystem m_linear_system;
+  IItemFamily* m_dof_family = nullptr;
   FemDoFsOnCells m_dofs_on_cells;
   CsrFormat m_csr_matrix;
 
@@ -79,6 +84,7 @@ class FemModuleElasticityDG
   void _getMaterialParameters();
   void _getOtherParameters();
   void _initializeLinearSystem();
+  void _buildCsrSparsity();
   void _assembleLinearSystem();
   void _solve();
   void _updateVariables();
