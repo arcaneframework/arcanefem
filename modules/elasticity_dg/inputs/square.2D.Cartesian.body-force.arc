@@ -22,6 +22,15 @@
     <E>10.0</E>
     <nu>0.0</nu>
     <f>0.0 -1.0</f>
-    <solve-linear-system>false</solve-linear-system>
+    <boundary-conditions>
+      <dirichlet>
+        <surface>XMIN</surface>
+        <value>0.0 0.0</value>
+      </dirichlet>
+      <neumann>
+        <surface>XMAX</surface>
+        <value>NULL -0.3</value>
+      </neumann>
+    </boundary-conditions>
   </fem>
 </case>
