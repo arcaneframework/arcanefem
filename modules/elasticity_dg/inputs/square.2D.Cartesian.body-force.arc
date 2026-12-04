@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <case codename="Elasticity_dg" xml:lang="en" codeversion="1.0">
   <arcane>
-    <title>Plane-strain body force with mixed component constraints</title>
+    <title>Plane-strain cantilever with body force and end traction</title>
     <timeloop>Elasticity_dgLoop</timeloop>
   </arcane>
 
@@ -35,10 +35,10 @@
         <surface>XMIN</surface>
         <value>0.0 0.0</value>
       </dirichlet>
-      <neumann>
+      <traction>
         <surface>XMAX</surface>
         <value>NULL -0.3</value>
-      </neumann>
+      </traction>
     </boundary-conditions>
   </fem>
 </case>
