@@ -54,6 +54,11 @@ class DgQuadrature
   computeFaceQuadrature2D(Face face, const VariableNodeReal3& node_coord,
                           Array<DgQuadraturePoint>& quadrature);
 
+  /** @brief Two-point Gauss quadrature for a straight edge. */
+  static void
+  computeQuadraticFaceQuadrature2D(Face face, const VariableNodeReal3& node_coord,
+                                  Array<DgQuadraturePoint>& quadrature);
+
   /** @brief Degree-two quadrature for a planar polygonal face in 3D. */
   static void
   computeFaceQuadrature3D(Face face, const VariableNodeReal3& node_coord,
