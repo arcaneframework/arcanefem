@@ -55,6 +55,10 @@
       <description>File name of a file containing the values of the solution vector to check the results</description>
     </simple>
 
+    <simple name="result-epsilon" type="real" default="1.0e-3">
+      <description>Relative epsilon used when comparing the values of the solution vector to check the results</description>
+    </simple>
+  
     <!-- Linear system service instance -->
     <service-instance name="linear-system" type="Arcane::FemUtils::IDoFLinearSystemFactory" default="AlephLinearSystem" />
 

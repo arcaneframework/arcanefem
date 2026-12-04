@@ -624,8 +624,17 @@ _validateResults()
   info() << "[ArcaneFem-Info] Started module _validateResults()";
   Real elapsedTime = platform::getRealTime();
 
+  ENUMERATE_ (Node, inode, allNodes()) {
+    Node node = *inode;
+    info() << "u[" << node.uniqueId() << "] = (" << m_U[node].x << ", " << m_U[node].y << ", " << m_U[node].z << ")";
+  }
+
+  String filename = options()->solutionComparisonFile();
+
+  checkNodeResultFile(traceMng(), filename, m_U, options()->resultEpsilon(), 1.0e-5);
+
   elapsedTime = platform::getRealTime() - elapsedTime;
-  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "validate-results", elapsedTime);
+  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "result-validation", elapsedTime);
 }
 
 /*---------------------------------------------------------------------------*/
