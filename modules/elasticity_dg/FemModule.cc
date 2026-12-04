@@ -381,6 +381,152 @@ _assembleInteriorFaces()
 
 /*---------------------------------------------------------------------------*/
 /**
+ * @brief Assembles the boundary face contributions to the linear system for the FEM simulation.
+ */
+/*---------------------------------------------------------------------------*/
+
+void FemModuleElasticityDG::
+_assembleBoundaryFaces()
+{
+  auto* bc = options()->boundaryConditions();
+  if (!bc)
+    return;
+
+  auto cell_dof = m_dofs_on_cells.cellDoFConnectivityView();
+  auto& rhs_values = m_linear_system.rhsVariable();
+  UniqueArray<QuadraturePoint> quadrature;
+
+  // Dirichlet boundary conditions (Nitsche method).
+  for (auto* condition : bc->dirichletBoundaryConditions()) {
+    const auto displacement_string = condition->getValue();
+
+    Real3 displacement{};
+    bool has_displacement[2] = {};
+
+    for (Int32 d = 0; d < math::min(2, displacement_string.size()); ++d) {
+      if (displacement_string[d] != "NULL") {
+        displacement[d] = std::stod(displacement_string[d].localstr());
+        has_displacement[d] = true;
+      }
+    }
+
+    if (!has_displacement[0] && !has_displacement[1])
+      continue;
+
+    ENUMERATE_FACE (iface, condition->getSurface()) {
+      Face face = *iface;
+      Cell cell = face.cell(0);
+
+      if (!cell.isOwn())
+        continue;
+
+      const Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
+      const Real measure = _faceQuadrature(face, quadrature);
+      const Real penalty = _facePenalty(measure, cell, Cell());
+      const Real3 normal = ArcaneFemFunctions::MeshOperation::computeOutwardUnitNormalEdge2D(face, cell, m_node_coord);
+      const auto traction = _basisTractions2D(normal);
+
+      DoFLocalId cell_dofs[6];
+      for (Int32 i = 0; i < 6; ++i)
+        cell_dofs[i] = cell_dof.dofId(cell, i);
+
+      constexpr Int32 component[6] = { 0, 1, 0, 1, 0, 1 };
+
+      const Real dx = has_displacement[0] ? 1.0 : 0.0;
+      const Real dy = has_displacement[1] ? 1.0 : 0.0;
+
+      for (const auto& qp : quadrature) {
+        const Real3 relative = qp.point - centroid;
+
+        const Real phi[6] = {
+          dx, dy,
+          dx * relative.x, dy * relative.x,
+          dx * relative.y, dy * relative.y
+        };
+
+        for (Int32 i = 0; i < 6; ++i) {
+          const Int32 a = component[i];
+          const DoFLocalId row = cell_dofs[i];
+          const Real test = phi[i];
+
+          // Dirichlet RHS contribution.
+          rhs_values[row] += qp.weight * (penalty * test * displacement[a] - traction(i, 0) * displacement.x - traction(i, 1) * displacement.y);
+
+          // Dirichlet matrix contribution.
+          for (Int32 j = 0; j < 6; ++j) {
+            const Int32 b = component[j];
+            const Real trial = phi[j];
+
+            Real value = (a == b) ? penalty * test * trial : 0.0;
+            value -= test * traction(j, a) + trial * traction(i, b);
+
+            const Real contribution = qp.weight * value;
+
+            if (contribution == 0.0)
+              continue;
+
+            const DoFLocalId column = cell_dofs[j];
+
+            if (m_matrix_format == "CSR")
+              m_csr_matrix.matrixAddValue(row, column, contribution);
+            else
+              m_linear_system.matrixAddValue(row, column, contribution);
+          }
+        }
+      }
+    }
+  }
+
+  // Neumann boundary conditions (prescribed traction).
+  for (auto* condition : bc->tractionBoundaryConditions()) {
+    if (!condition->getTractionInputFile().empty())
+      ARCANE_FATAL("Elasticity DG requires a constant traction value");
+
+    const auto traction_string = condition->getValue();
+
+    Real3 traction{};
+
+    for (Int32 d = 0; d < math::min(2, traction_string.size()); ++d) {
+      if (traction_string[d] != "NULL")
+        traction[d] = std::stod(traction_string[d].localstr());
+    }
+
+    if (traction.x == 0.0 && traction.y == 0.0)
+      continue;
+
+    ENUMERATE_FACE (iface, condition->getSurface()) {
+      Face face = *iface;
+      Cell cell = face.cell(0);
+
+      if (!cell.isOwn())
+        continue;
+
+      const Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
+
+      _faceQuadrature(face, quadrature);
+
+      DoFLocalId cell_dofs[6];
+      for (Int32 i = 0; i < 6; ++i)
+        cell_dofs[i] = cell_dof.dofId(cell, i);
+
+      for (const auto& qp : quadrature) {
+        const Real3 relative = qp.point - centroid;
+        const Real phi[3] = { 1.0, relative.x, relative.y };
+
+        for (Int32 i = 0; i < 3; ++i) {
+          rhs_values[cell_dofs[2 * i]] +=
+              traction.x * phi[i] * qp.weight;
+
+          rhs_values[cell_dofs[2 * i + 1]] +=
+              traction.y * phi[i] * qp.weight;
+        }
+      }
+    }
+  }
+}
+
+/*---------------------------------------------------------------------------*/
+/**
  * @brief assembles the linear system for the FEM simulation.
  */
 /*---------------------------------------------------------------------------*/
@@ -394,6 +540,7 @@ _assembleLinearSystem()
   _buildCsrSparsity();
   _assembleCells();
   _assembleInteriorFaces();
+  _assembleBoundaryFaces();
 
   if (m_matrix_format == "CSR")
    m_csr_matrix.translateToLinearSystem(m_linear_system, *subDomain()->acceleratorMng()->defaultQueue());
