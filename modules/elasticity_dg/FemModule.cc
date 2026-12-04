@@ -579,6 +579,35 @@ _updateVariables()
   info() << "[ArcaneFem-Info] Started module _updateVariables()";
   Real elapsedTime = platform::getRealTime();
 
+  auto& solution = m_linear_system.solutionVariable();
+  solution.synchronize();
+
+  auto cell_dof = m_dofs_on_cells.cellDoFConnectivityView();
+
+  ENUMERATE_NODE (inode, mesh()->ownNodes()) {
+    Node node = *inode;
+    Real3 displacement{};
+
+    const Real3 node_position = m_node_coord[node];
+
+    for (Cell cell : node.cells()) {
+      const Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
+      const Real3 relative = node_position - centroid;
+
+      displacement.x += solution[cell_dof.dofId(cell, 0)]
+                      + solution[cell_dof.dofId(cell, 2)] * relative.x
+                      + solution[cell_dof.dofId(cell, 4)] * relative.y;
+
+      displacement.y += solution[cell_dof.dofId(cell, 1)]
+                      + solution[cell_dof.dofId(cell, 3)] * relative.x
+                      + solution[cell_dof.dofId(cell, 5)] * relative.y;
+    }
+
+    m_U[node] = displacement / static_cast<Real>(node.nbCell());
+  }
+
+  m_U.synchronize();
+
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "update-variables", elapsedTime);
 }

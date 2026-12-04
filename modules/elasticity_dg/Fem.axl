@@ -8,6 +8,9 @@
   </entry-points>
 
   <variables>
+    <variable field-name="U" name="U" data-type="real3" item-kind="node" dim="0">
+      <description>U vector from Arcane variable</description>
+    </variable>
     <variable field-name="node_coord" name="NodeCoord" data-type="real3" item-kind="node" dim="0">
       <description>Node coordinates from Arcane variable</description>
     </variable>

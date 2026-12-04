@@ -5,6 +5,14 @@
     <timeloop>Elasticity_dgLoop</timeloop>
   </arcane>
 
+  <arcane-post-processing>
+    <output-period>1</output-period>
+    <format name="VtkHdfV2PostProcessor" />
+    <output>
+      <variable>U</variable>
+    </output>
+  </arcane-post-processing>
+
   <meshes>
     <mesh>
       <generator name="Cartesian2D" >
@@ -13,14 +21,14 @@
         <origin>0.0 0.0</origin>
         <generate-sod-groups>true</generate-sod-groups>
         <x><n>10</n><length>1.0</length></x>
-        <y><n>10</n><length>1.0</length></y>
+        <y><n>4</n><length>0.2</length></y>
       </generator>
     </mesh>
   </meshes>
 
   <fem>
     <E>10.0</E>
-    <nu>0.0</nu>
+    <nu>0.2</nu>
     <f>0.0 -1.0</f>
     <boundary-conditions>
       <dirichlet>
