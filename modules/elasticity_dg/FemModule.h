@@ -18,6 +18,7 @@
 #include "IDoFLinearSystemFactory.h"
 #include "ArcaneFemFunctions.h"
 #include "FemDoFsOnCells.h"
+#include "FemUtilsGlobal.h"
 #include "CsrFormatMatrix.h"
 #include "MeshOperation.h"
 
@@ -30,7 +31,7 @@
 #include <arcane/mesh/IncrementalItemConnectivity.h>
 
 #include <arcane/utils/PlatformUtils.h>
-#include <arcane/utils/FixedArray.h>
+#include <arcane/utils/NumMatrix.h>
 
 #include <arcane/accelerator/core/IAcceleratorMng.h>
 #include <arcane/accelerator/core/RunQueue.h>
@@ -82,7 +83,9 @@ class FemModuleElasticityDG
   Int32 m_dimension = 2;
   Int32 m_nb_dof_per_cell = 3;
 
-  FixedArray<Real3, 6> _basisTractions2D(Real3 normal) const;
+  RealMatrix<6, 2> _basisTractions2D(Real3 normal) const;
+  Real _facePenalty(Real measure, Cell first, Cell second) const;
+  Real _faceQuadrature(Face face, Array<QuadraturePoint>& quadrature) const;
 
   // Boolean flags to control the execution
   bool m_assemble_linear_system = true;

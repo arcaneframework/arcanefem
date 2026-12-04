@@ -59,6 +59,19 @@ computeFaceQuadrature2D(Face face, const VariableNodeReal3& node_coord,
                    MeshOperation::computeLengthEdge2(face, node_coord) });
 }
 
+void DgQuadrature::
+computeQuadraticFaceQuadrature2D(Face face, const VariableNodeReal3& node_coord,
+                                Array<DgQuadraturePoint>& quadrature)
+{
+  quadrature.clear();
+  Real3 a = node_coord[face.nodeId(0)];
+  Real3 edge = node_coord[face.nodeId(1)] - a;
+  constexpr Real half_gauss = 0.28867513459481287; // 1 / (2 sqrt(3))
+  Real weight = 0.5 * edge.normL2();
+  quadrature.add({ a + (0.5 - half_gauss) * edge, weight });
+  quadrature.add({ a + (0.5 + half_gauss) * edge, weight });
+}
+
 /*---------------------------------------------------------------------------*/
 
 void DgQuadrature::

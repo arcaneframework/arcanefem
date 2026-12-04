@@ -13,6 +13,8 @@
 
 #include "FemModule.h"
 
+#include "DgFaceAssembly.h"
+
 /*---------------------------------------------------------------------------*/
 /**
  * @brief Initializes the FemModuleElasticityDG at the start of the simulation.
@@ -297,6 +299,86 @@ _assembleCells()
   }
 }
 
+void FemModuleElasticityDG::
+_assembleInteriorFaces()
+{
+  auto dofs = m_dofs_on_cells.cellDoFConnectivityView();
+  UniqueArray<QuadraturePoint> quadrature;
+
+  ENUMERATE_FACE (iface, allFaces()) {
+    Face face = *iface;
+
+    if (face.nbCell() != 2)
+      continue;
+
+    const Cell cells[] = { face.cell(0), face.cell(1) };
+
+    if (!cells[0].isOwn() && !cells[1].isOwn())
+      continue;
+
+    const Real measure = _faceQuadrature(face, quadrature);
+    const Real3 normal = ArcaneFemFunctions::MeshOperation::computeOutwardUnitNormalEdge2D(face, cells[0], m_node_coord);
+
+    const auto traction = _basisTractions2D(normal);
+    const Real penalty = _facePenalty(measure, cells[0], cells[1]);
+
+    // Cache DoF local IDs.
+    DoFLocalId cell_dofs[2][6];
+    for (Int32 s = 0; s < 2; ++s)
+      for (Int32 i = 0; i < 6; ++i)
+        cell_dofs[s][i] = dofs.dofId(cells[s], i);
+    
+    const Real3 centroid0 = ArcaneFemFunctions::MeshOperation::computeCentroid(cells[0], m_node_coord);
+    const Real3 centroid1 = ArcaneFemFunctions::MeshOperation::computeCentroid(cells[1], m_node_coord);
+
+    // Both sides use the same normal and jump v_0 - v_1.
+    for (const auto& qp : quadrature) {
+      const Real3 r0 = qp.point - centroid0;
+      const Real3 r1 = qp.point - centroid1;
+
+      const Real jumps[2][3] = {
+        {  1.0,  r0.x,  r0.y },
+        { -1.0, -r1.x, -r1.y }
+      };
+
+      for (Int32 row_side = 0; row_side < 2; ++row_side) {
+        if (!cells[row_side].isOwn())
+          continue;
+
+        for (Int32 col_side = 0; col_side < 2; ++col_side) {
+          for (Int32 i = 0; i < 6; ++i) {
+            const Int32 a = i % 2;
+            const Real test = jumps[row_side][i / 2];
+            const DoFLocalId row = cell_dofs[row_side][i];
+
+            for (Int32 j = 0; j < 6; ++j) {
+              const Int32 b = j % 2;
+              const Real trial = jumps[col_side][j / 2];
+
+              // Penalty term.
+              Real value = (a == b) ? penalty * test * trial : 0.0;
+
+              // Consistency and symmetry terms.
+              value -= 0.5 * (test * traction(j, a) + trial * traction(i, b));
+              const Real contribution = qp.weight * value;
+
+              if (contribution == 0.0)
+                continue;
+
+              const DoFLocalId column = cell_dofs[col_side][j];
+
+              if (m_matrix_format == "CSR")
+                m_csr_matrix.matrixAddValue(row, column, contribution);
+              else
+                m_linear_system.matrixAddValue(row, column, contribution);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 /*---------------------------------------------------------------------------*/
 /**
  * @brief assembles the linear system for the FEM simulation.
@@ -311,6 +393,7 @@ _assembleLinearSystem()
 
   _buildCsrSparsity();
   _assembleCells();
+  _assembleInteriorFaces();
 
   if (m_matrix_format == "CSR")
    m_csr_matrix.translateToLinearSystem(m_linear_system, *subDomain()->acceleratorMng()->defaultQueue());
