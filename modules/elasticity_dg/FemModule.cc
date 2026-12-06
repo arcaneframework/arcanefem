@@ -230,7 +230,6 @@ _buildCsrSparsity()
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "build-csr-sparsity", elapsedTime);
 }
 
-
 /*---------------------------------------------------------------------------*/
 /**
  * @brief Assembles the cell contributions to the linear system for the FEM simulation.
@@ -327,7 +326,7 @@ _assembleInteriorFaces()
     for (Int32 s = 0; s < 2; ++s)
       for (Int32 i = 0; i < 6; ++i)
         cell_dofs[s][i] = dofs.dofId(cells[s], i);
-    
+
     const Real3 centroid0 = ArcaneFemFunctions::MeshOperation::computeCentroid(cells[0], m_node_coord);
     const Real3 centroid1 = ArcaneFemFunctions::MeshOperation::computeCentroid(cells[1], m_node_coord);
 
@@ -337,7 +336,7 @@ _assembleInteriorFaces()
       const Real3 r1 = qp.point - centroid1;
 
       const Real jumps[2][3] = {
-        {  1.0,  r0.x,  r0.y },
+        { 1.0, r0.x, r0.y },
         { -1.0, -r1.x, -r1.y }
       };
 
@@ -514,11 +513,8 @@ _assembleBoundaryFaces()
         const Real phi[3] = { 1.0, relative.x, relative.y };
 
         for (Int32 i = 0; i < 3; ++i) {
-          rhs_values[cell_dofs[2 * i]] +=
-              traction.x * phi[i] * qp.weight;
-
-          rhs_values[cell_dofs[2 * i + 1]] +=
-              traction.y * phi[i] * qp.weight;
+          rhs_values[cell_dofs[2 * i]] += traction.x * phi[i] * qp.weight;
+          rhs_values[cell_dofs[2 * i + 1]] += traction.y * phi[i] * qp.weight;
         }
       }
     }
@@ -543,7 +539,7 @@ _assembleLinearSystem()
   _assembleBoundaryFaces();
 
   if (m_matrix_format == "CSR")
-   m_csr_matrix.translateToLinearSystem(m_linear_system, *subDomain()->acceleratorMng()->defaultQueue());
+    m_csr_matrix.translateToLinearSystem(m_linear_system, *subDomain()->acceleratorMng()->defaultQueue());
 
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "assemble-linear-system", elapsedTime);
@@ -594,13 +590,8 @@ _updateVariables()
       const Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
       const Real3 relative = node_position - centroid;
 
-      displacement.x += solution[cell_dof.dofId(cell, 0)]
-                      + solution[cell_dof.dofId(cell, 2)] * relative.x
-                      + solution[cell_dof.dofId(cell, 4)] * relative.y;
-
-      displacement.y += solution[cell_dof.dofId(cell, 1)]
-                      + solution[cell_dof.dofId(cell, 3)] * relative.x
-                      + solution[cell_dof.dofId(cell, 5)] * relative.y;
+      displacement.x += solution[cell_dof.dofId(cell, 0)] + solution[cell_dof.dofId(cell, 2)] * relative.x + solution[cell_dof.dofId(cell, 4)] * relative.y;
+      displacement.y += solution[cell_dof.dofId(cell, 1)] + solution[cell_dof.dofId(cell, 3)] * relative.x + solution[cell_dof.dofId(cell, 5)] * relative.y;
     }
 
     m_U[node] = displacement / static_cast<Real>(node.nbCell());

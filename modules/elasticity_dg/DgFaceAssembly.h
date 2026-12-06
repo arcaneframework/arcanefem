@@ -46,8 +46,7 @@ _facePenalty(Real measure, Cell first, Cell second) const
     cell_measure = math::min(cell_measure, area_second);
   }
 
-  return m_penalty * (lambda + 2.0 * mu) * measure
-      / (m_dimension * cell_measure);
+  return m_penalty * (lambda + 2.0 * mu) * measure / (m_dimension * cell_measure);
 }
 
 inline Real FemModuleElasticityDG::

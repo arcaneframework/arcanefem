@@ -13,7 +13,6 @@
 #ifndef ARCANEFEM_ELASTICITY_DG_FEMMODULE_H
 #define ARCANEFEM_ELASTICITY_DG_FEMMODULE_H
 
-
 #include "IArcaneFemBC.h"
 #include "IDoFLinearSystemFactory.h"
 #include "ArcaneFemFunctions.h"
@@ -23,7 +22,6 @@
 #include "MeshOperation.h"
 
 #include "Fem_axl.h"
-
 
 #include <arcane/ICaseMng.h>
 #include <arcane/ITimeLoopMng.h>
