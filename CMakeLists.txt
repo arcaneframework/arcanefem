@@ -53,6 +53,7 @@ add_subdirectory(modules/passmonl)
 
 # FEM modules (Discontinous Galerkin)
 add_subdirectory(modules/poisson_dg)
+add_subdirectory(modules/elasticity_dg)
 
 find_package(Doxygen)
 if (Doxygen_FOUND AND TARGET Doxygen::doxygen)

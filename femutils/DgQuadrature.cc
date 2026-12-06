@@ -26,8 +26,26 @@ computeCellQuadrature2D(Cell cell, const VariableNodeReal3& node_coord,
                         Array<DgQuadraturePoint>& quadrature)
 {
   quadrature.clear();
-  quadrature.add({ MeshOperation::computeCentroid(cell, node_coord),
-                   MeshOperation::computeAreaPolygon2D(cell, node_coord) });
+
+  const Real3 origin = node_coord[cell.nodeId(0)];
+  const Int32 nb_node = cell.nbNode();
+
+  Real twice_area = 0.0;
+  Real3 moment{};
+
+  for (Int32 i = 1; i + 1 < nb_node; ++i) {
+    const Real3 a = node_coord[cell.nodeId(i)] - origin;
+    const Real3 b = node_coord[cell.nodeId(i + 1)] - origin;
+
+    const Real cross = a.x * b.y - a.y * b.x;
+
+    twice_area += cross;
+    moment += cross * (a + b);
+  }
+
+  if (twice_area != 0.0)
+    quadrature.add({ origin + moment / (3.0 * twice_area),
+                     0.5 * math::abs(twice_area) });
 }
 
 /*---------------------------------------------------------------------------*/
@@ -39,6 +57,19 @@ computeFaceQuadrature2D(Face face, const VariableNodeReal3& node_coord,
   quadrature.clear();
   quadrature.add({ MeshOperation::computeCentroid(face, node_coord),
                    MeshOperation::computeLengthEdge2(face, node_coord) });
+}
+
+void DgQuadrature::
+computeQuadraticFaceQuadrature2D(Face face, const VariableNodeReal3& node_coord,
+                                Array<DgQuadraturePoint>& quadrature)
+{
+  quadrature.clear();
+  Real3 a = node_coord[face.nodeId(0)];
+  Real3 edge = node_coord[face.nodeId(1)] - a;
+  constexpr Real half_gauss = 0.28867513459481287; // 1 / (2 sqrt(3))
+  Real weight = 0.5 * edge.normL2();
+  quadrature.add({ a + (0.5 - half_gauss) * edge, weight });
+  quadrature.add({ a + (0.5 + half_gauss) * edge, weight });
 }
 
 /*---------------------------------------------------------------------------*/
