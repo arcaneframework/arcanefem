@@ -38,69 +38,13 @@ endif()
 enable_testing()
 set(MODULE_NAME "elasticity_dg")
 
+#--------------# SEQUENTIAL TESTS #--------------#
 arcanefem_add_seq_test(NAME cartesian_dok_seq
   COMMAND ./Elasticity_dg
   ARGS
     -A,//fem/linear-system/@name=SequentialBasicLinearSystem
     -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
     inputs/square.2D.Cartesian.body-force.arc)
-
-if (FEMUTILS_HAS_SOLVER_BACKEND_ALINA)
-  arcanefem_add_seq_test(NAME cartesian_dok_alina
-    COMMAND ./Elasticity_dg
-    ARGS
-      -A,//fem/linear-system/@name=AlinaLinearSystem
-      -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
-      inputs/square.2D.Cartesian.body-force.arc)
-
-  arcanefem_add_seq_test(NAME cartesian_csr_alina
-    COMMAND ./Elasticity_dg
-    ARGS
-      -A,//fem/matrix-format=CSR
-      -A,//fem/linear-system/@name=AlinaLinearSystem
-      -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
-      inputs/square.2D.Cartesian.body-force.arc)
-endif()
-
-if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
-  arcanefem_add_seq_test(NAME cartesian_dok_aleph
-    COMMAND ./Elasticity_dg
-    ARGS
-      -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
-      inputs/square.2D.Cartesian.body-force.arc)
-
-  arcanefem_add_seq_test(NAME cartesian_csr_aleph
-    COMMAND ./Elasticity_dg
-    ARGS
-      -A,//fem/matrix-format=CSR
-      -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
-      inputs/square.2D.Cartesian.body-force.arc)
-
-  arcanefem_add_seq_test(NAME cartesian_csr_petsc-direct
-    COMMAND ./Elasticity_dg
-    ARGS
-      -A,//fem/matrix-format=CSR
-      -A,//fem/linear-system/@name=PetscLinearSystem
-      -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
-      inputs/square.2D.Cartesian.body-force.arc)
-endif()
-
-if(FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
-  arcanefem_add_seq_test(NAME cartesian_dok_hypre
-    COMMAND ./Elasticity_dg
-    ARGS
-      -A,//fem/linear-system/@name=HypreLinearSystem
-      -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
-      inputs/square.2D.Cartesian.body-force.arc)
-
-  arcanefem_add_seq_test(NAME cartesian_csr_hypre
-    COMMAND ./Elasticity_dg
-    ARGS
-      -A,//fem/matrix-format=CSR
-      -A,//fem/linear-system/@name=HypreLinearSystem
-      -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
-      inputs/square.2D.Cartesian.body-force.arc)
-endif()
 
 arcanefem_add_seq_test(NAME unit_square_coarse_dok_seq
   COMMAND ./Elasticity_dg
@@ -142,8 +86,98 @@ if(MEDFile_FOUND)
       inputs/square.2D.patch.dg.arc)
 endif()
 
+#--------------# ALINA TESTS #--------------#
+if (FEMUTILS_HAS_SOLVER_BACKEND_ALINA)
+  arcanefem_add_seq_test(NAME cartesian_dok_alina
+    COMMAND ./Elasticity_dg
+    ARGS
+      -A,//fem/linear-system/@name=AlinaLinearSystem
+      -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
+      inputs/square.2D.Cartesian.body-force.arc)
+
+  arcanefem_add_seq_test(NAME cartesian_csr_alina
+    COMMAND ./Elasticity_dg
+    ARGS
+      -A,//fem/matrix-format=CSR
+      -A,//fem/linear-system/@name=AlinaLinearSystem
+      -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
+      inputs/square.2D.Cartesian.body-force.arc)
+endif()
+
+#--------------# ALEPH TESTS #--------------#
 if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
-  arcanefem_add_seq_test(NAME unit_square_coarse_csr_petsc-direct
+  arcanefem_add_seq_test(NAME cartesian_dok_aleph
+    COMMAND ./Elasticity_dg
+    ARGS
+      -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
+      inputs/square.2D.Cartesian.body-force.arc)
+
+  arcanefem_add_seq_test(NAME cartesian_csr_aleph
+    COMMAND ./Elasticity_dg
+    ARGS
+      -A,//fem/matrix-format=CSR
+      -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
+      inputs/square.2D.Cartesian.body-force.arc)
+
+  arcanefem_add_seq_test(NAME cartesian_csr_petsc-direct
+    COMMAND ./Elasticity_dg
+    ARGS
+      -A,//fem/matrix-format=CSR
+      -A,//fem/linear-system/@name=PetscLinearSystem
+      -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
+      inputs/square.2D.Cartesian.body-force.arc)
+endif()
+
+#--------------# HYPRE TESTS #--------------#
+if(FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
+  arcanefem_add_seq_test(NAME cartesian_dok_hypre
+    COMMAND ./Elasticity_dg
+    ARGS
+      -A,//fem/linear-system/@name=HypreLinearSystem
+      -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
+      inputs/square.2D.Cartesian.body-force.arc)
+
+  arcanefem_add_seq_test(NAME cartesian_csr_hypre
+    COMMAND ./Elasticity_dg
+    ARGS
+      -A,//fem/matrix-format=CSR
+      -A,//fem/linear-system/@name=HypreLinearSystem
+      -A,//fem/solution-comparison-file=check/square.2D.Cartesian.body-force.txt
+      inputs/square.2D.Cartesian.body-force.arc)
+
+  arcanefem_add_full_test(NAME unit_square_tria_csr_hypre
+    COMMAND ./Elasticity_dg
+    ARGS
+      -A,//meshes/mesh/filename=meshes/unit_square.msh
+      -A,//fem/matrix-format=CSR
+      -A,//fem/linear-system/@name=HypreLinearSystem
+      -A,//fem/solution-comparison-file=check/unit_square.2D.patch.txt
+      inputs/square.2D.patch.dg.arc)
+
+  arcanefem_add_full_test(NAME unit_square_quad_csr_hypre
+    COMMAND ./Elasticity_dg
+    ARGS
+      -A,//meshes/mesh/filename=meshes/unit_square.quad.msh
+      -A,//fem/matrix-format=CSR
+      -A,//fem/linear-system/@name=HypreLinearSystem
+      -A,//fem/solution-comparison-file=check/unit_square.quad.2D.patch.txt
+      inputs/square.2D.patch.dg.arc)
+
+  if(MEDFile_FOUND)
+    arcanefem_add_full_test(NAME square_poly_med_csr_hypre
+      COMMAND ./Elasticity_dg
+      ARGS
+        -A,//meshes/mesh/filename=meshes/square_poly.med
+        -A,//fem/matrix-format=CSR
+        -A,//fem/linear-system/@name=HypreLinearSystem
+        -A,//fem/solution-comparison-file=check/square_poly.2D.patch.txt
+        inputs/square.2D.patch.dg.arc)
+  endif()
+endif()
+
+#--------------# PETSC TESTS #--------------#
+if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
+  arcanefem_add_full_test(NAME unit_square_coarse_csr_petsc-direct
     COMMAND ./Elasticity_dg
     ARGS
       -A,//fem/matrix-format=CSR
@@ -151,7 +185,7 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       -A,//fem/solution-comparison-file=check/unit_square.coarse.2D.patch.txt
       inputs/square.2D.patch.dg.arc)
 
-  arcanefem_add_seq_test(NAME unit_square_tria_csr_petsc-direct
+  arcanefem_add_full_test(NAME unit_square_tria_csr_petsc-direct
     COMMAND ./Elasticity_dg
     ARGS
       -A,//meshes/mesh/filename=meshes/unit_square.msh
@@ -160,7 +194,7 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       -A,//fem/solution-comparison-file=check/unit_square.2D.patch.txt
       inputs/square.2D.patch.dg.arc)
 
-  arcanefem_add_seq_test(NAME unit_square_quad_csr_petsc-direct
+  arcanefem_add_full_test(NAME unit_square_quad_csr_petsc-direct
     COMMAND ./Elasticity_dg
     ARGS
       -A,//meshes/mesh/filename=meshes/unit_square.quad.msh
@@ -170,7 +204,7 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       inputs/square.2D.patch.dg.arc)
 
   if(MEDFile_FOUND)
-    arcanefem_add_seq_test(NAME square_tria_med_csr_petsc-direct
+    arcanefem_add_full_test(NAME square_tria_med_csr_petsc-direct
       COMMAND ./Elasticity_dg
       ARGS
         -A,//fem/matrix-format=CSR
@@ -178,7 +212,7 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
         -A,//fem/solution-comparison-file=check/square_tria.2D.translation.txt
         inputs/square.2D.translation.dg.arc)
 
-    arcanefem_add_seq_test(NAME square_poly_med_csr_petsc-direct
+    arcanefem_add_full_test(NAME square_poly_med_csr_petsc-direct
       COMMAND ./Elasticity_dg
       ARGS
         -A,//meshes/mesh/filename=meshes/square_poly.med
