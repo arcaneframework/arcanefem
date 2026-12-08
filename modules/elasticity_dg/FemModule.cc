@@ -256,7 +256,7 @@ _assembleCells()
     { lambda, 0.0, 0.0, lambda + 2.0 * mu }
   };
 
-  ENUMERATE_ (Cell, icell, allCells()) {
+  ENUMERATE_ (Cell, icell, ownCells()) {
     Cell cell = *icell;
     Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
     ArcaneFemFunctions::DgQuadrature::computeCellQuadrature2D(cell, m_node_coord, quadrature);
