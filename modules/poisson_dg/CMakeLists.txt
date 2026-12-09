@@ -45,7 +45,7 @@ endforeach()
 
 
 enable_testing()
-set(MODULE_NAME "Poisson_dg")
+set(MODULE_NAME "poisson_dg")
 
 #--------------# SEQUENTIAL TESTS #--------------#
 arcanefem_add_seq_test(NAME circle_homogenous_tria_dok_seq
