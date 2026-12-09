@@ -15,6 +15,11 @@
 
 #include "DgFaceAssembly.h"
 
+#include <arcane/accelerator/NumArrayViews.h>
+#include <arcane/accelerator/RunCommandEnumerate.h>
+#include <arcane/accelerator/Scan.h>
+#include <arcane/core/UnstructuredMeshConnectivity.h>
+
 /*---------------------------------------------------------------------------*/
 /**
  * @brief Initializes the FemModuleElasticityDG at the start of the simulation.
@@ -154,7 +159,7 @@ _initializeLinearSystem()
 
 /*---------------------------------------------------------------------------*/
 /**
- * @brief Builds the sparsity pattern of the linear system matrix in CSR format.
+ * @brief Builds the sparsity pattern of the DG matrix in CSR format.
  */
 /*---------------------------------------------------------------------------*/
 
@@ -169,61 +174,85 @@ _buildCsrSparsity()
   info() << "[ArcaneFem-Info] Started module _buildCsrSparsity()";
   Real elapsedTime = platform::getRealTime();
 
-  IndexedCellCellConnectivityView m_cell_cell_connectivity_view;
-  {
-    IItemFamily* cell_family = mesh()->cellFamily();
-    auto* cn = new mesh::IncrementalItemConnectivity(cell_family, cell_family, "NeighbourCellCell");
-    ENUMERATE_CELL (icell, allCells()) {
-      Cell cell = *icell;
-      cn->notifySourceItemAdded(cell);
-      for (Face face : cell.faces()) {
-        if (face.nbCell() != 2)
-          continue;
-        Cell opposite_cell = face.oppositeCell(cell);
-        if (!opposite_cell.null())
-          cn->addConnectedItem(cell, opposite_cell);
-      }
-    }
-    m_cell_cell_connectivity_view = cn->connectivityView();
-  }
-
-  auto cell_dof = m_dofs_on_cells.cellDoFConnectivityView();
-  CellInfoListView cells(mesh()->cellFamily());
+  const UnstructuredMeshConnectivityView connectivity(mesh());
+  const auto cell_face = connectivity.cellFace();
+  const auto face_cell = connectivity.faceCell();
+  const auto cell_dof = m_dofs_on_cells.cellDoFConnectivityView();
+  const Int32 nb_dof_per_cell = m_nb_dof_per_cell;
   const Int32 nb_dof = m_dof_family->nbItem();
-  Int32 nnz = 0;
-
-  ENUMERATE_CELL (icell, allCells()) {
-    Int32 nb_connected_cell = m_cell_cell_connectivity_view.nbCell(icell);
-    nnz += m_nb_dof_per_cell * m_nb_dof_per_cell * (1 + nb_connected_cell);
-  }
 
   RunQueue queue = subDomain()->acceleratorMng()->queue();
-
+  NumArray<Int32, MDDim1> row_sizes(queue.memoryResource());
   NumArray<Int32, MDDim1> rows_index(queue.memoryResource());
-  NumArray<Int32, MDDim1> columns(queue.memoryResource());
+  row_sizes.resize(nb_dof + 1);
   rows_index.resize(nb_dof + 1);
-  columns.resize(nnz);
 
-  Int32 index = 0;
-  Int32 column_index = 0;
-  rows_index[0] = 0;
-  ENUMERATE_CELL (icell, allCells()) {
-    Cell cell = *icell;
-    for (Int32 i = 0; i < m_nb_dof_per_cell; ++i) {
-      for (Int32 j = 0; j < m_nb_dof_per_cell; ++j) {
-        DoFLocalId column_dof = cell_dof.dofId(cell, j);
-        columns[column_index++] = column_dof;
+  // Compute the number of non-zero entries for each row in the CSR matrix
+  row_sizes[nb_dof] = 0;
+  {
+    auto command = makeCommand(queue);
+    auto out_row_sizes = Accelerator::viewOut(command, row_sizes);
+    command << RUNCOMMAND_ENUMERATE(CellLocalId, cell_id, allCells())
+    {
+      Int32 nb_cell_blocks = 1;
+      for (FaceLocalId face_id : cell_face.faceIds(cell_id)) {
+        if (face_cell.nbCell(face_id) != 2)
+          continue;
+
+        const CellLocalId first_cell = face_cell.cellId(face_id, 0);
+        const CellLocalId neighbor = first_cell == cell_id ? face_cell.cellId(face_id, 1) : first_cell;
+        if (!neighbor.isNull())
+          ++nb_cell_blocks;
       }
-      for (CellLocalId neighbor_cell_id : m_cell_cell_connectivity_view.cells(icell)) {
-        Cell neighbor_cell = cells[neighbor_cell_id];
-        for (Int32 j = 0; j < m_nb_dof_per_cell; ++j) {
-          DoFLocalId column_dof = cell_dof.dofId(neighbor_cell, j);
-          columns[column_index++] = column_dof;
-        }
-      }
-      rows_index[++index] = column_index;
-    }
+      for (DoFLocalId row : cell_dof.dofIds(cell_id))
+        out_row_sizes[row] = nb_cell_blocks * nb_dof_per_cell;
+    };
   }
+
+  // Perform an exclusive scan to compute the starting index for each row in the CSR matrix
+  Accelerator::Scanner<Int32> scanner;
+  scanner.exclusiveSum(&queue, row_sizes.to1DSmallSpan(), rows_index.to1DSmallSpan());
+  queue.barrier();
+
+  // Allocate memory for the column indices of the CSR matrix
+  NumArray<Int32, MDDim1> columns(queue.memoryResource());
+  columns.resize(rows_index[nb_dof]);
+  {
+    auto command = makeCommand(queue);
+    auto in_rows_index = Accelerator::viewIn(command, rows_index);
+    auto out_columns = Accelerator::viewOut(command, columns);
+    command << RUNCOMMAND_ENUMERATE(CellLocalId, cell_id, allCells())
+    {
+      const auto cell_dofs = cell_dof.dofIds(cell_id);
+      for (DoFLocalId row : cell_dofs) {
+        Int32 column_index = in_rows_index[row];
+        for (DoFLocalId column : cell_dofs)
+          out_columns[column_index++] = column;
+      }
+
+      Int32 block_offset = nb_dof_per_cell;
+      for (FaceLocalId face_id : cell_face.faceIds(cell_id)) {
+        if (face_cell.nbCell(face_id) != 2)
+          continue;
+
+        const CellLocalId first_cell = face_cell.cellId(face_id, 0);
+        const CellLocalId neighbor = first_cell == cell_id ? face_cell.cellId(face_id, 1) : first_cell;
+        if (neighbor.isNull())
+          continue;
+
+        const auto neighbor_dofs = cell_dof.dofIds(neighbor);
+        for (DoFLocalId row : cell_dofs) {
+          Int32 column_index = in_rows_index[row] + block_offset;
+          for (DoFLocalId column : neighbor_dofs)
+            out_columns[column_index++] = column;
+        }
+        block_offset += nb_dof_per_cell;
+      }
+    };
+  }
+  queue.barrier();
+
+  // Initialize the CSR matrix with the computed sparsity pattern
   m_csr_matrix.initialize(m_dof_family, std::move(rows_index), std::move(columns), queue);
 
   elapsedTime = platform::getRealTime() - elapsedTime;

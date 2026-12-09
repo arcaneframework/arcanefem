@@ -15,6 +15,7 @@
     * [Bilaplacian](modules/bilaplacian.md)
 - Technical Notes
     * [BSR matrix format](matrix/matrix-format-bsr.md)
+    * [DG sparsity format](matrix/dg-csr-sparsity-gpu.md)
     * [Hypre parameters cheat sheet](solvers/hypre-parameters-cheatsheet.md)
     * [Petsc parameters cheat sheet](solvers/petsc-parameters-cheatsheet.md)
     * [Imposing Dirichlet conditions](fem/fem-dirichlet-conditions.md)

@@ -30,7 +30,6 @@
 #include <arcane/IMesh.h>
 
 #include <arccore/base/NotImplementedException.h>
-#include <arcane/mesh/IncrementalItemConnectivity.h>
 
 #include <arcane/accelerator/core/IAcceleratorMng.h>
 #include <arcane/accelerator/VariableViews.h>
@@ -85,6 +84,7 @@ class FemModulePoisson
   VersionInfo versionInfo() const override { return VersionInfo(1, 0, 0); }
 
   void _assembleBilinearOperator();
+  void _buildCsrSparsity();
 
  private:
 
@@ -112,8 +112,6 @@ class FemModulePoisson
   String m_petsc_flags;
   String m_matrix_format = "DOK";
 
-  IndexedCellCellConnectivityView m_cell_cell_connectivity_view;
-
   bool m_assemble_linear_system = true;
   bool m_solve_linear_system = true;
   bool m_cross_validation = false;
@@ -122,7 +120,6 @@ class FemModulePoisson
   void _getMaterialParameters();
   void _solve();
   void _assembleLinearSystem();
-  void _buildCsrSparsity();
   void _updateVariables();
   void _validateResults();
 

@@ -26,8 +26,6 @@
 #include <arcane/ICaseMng.h>
 #include <arcane/ITimeLoopMng.h>
 
-#include <arcane/mesh/IncrementalItemConnectivity.h>
-
 #include <arcane/utils/PlatformUtils.h>
 #include <arcane/utils/NumMatrix.h>
 
@@ -36,7 +34,6 @@
 
 using namespace Arcane;
 using namespace Arcane::FemUtils;
-namespace ax = Arcane::Accelerator;
 
 class FemModuleElasticityDG
 : public ArcaneFemObject
@@ -55,6 +52,8 @@ class FemModuleElasticityDG
 
   void startInit() override;
   void compute() override;
+
+  void _buildCsrSparsity();
 
  private:
 
@@ -94,7 +93,6 @@ class FemModuleElasticityDG
   void _getMaterialParameters();
   void _getOtherParameters();
   void _initializeLinearSystem();
-  void _buildCsrSparsity();
   void _assembleLinearSystem();
   void _assembleCells();
   void _assembleInteriorFaces();
