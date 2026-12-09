@@ -47,6 +47,40 @@ endforeach()
 enable_testing()
 set(MODULE_NAME "Poisson_dg")
 
+#--------------# SEQUENTIAL TESTS #--------------#
+arcanefem_add_seq_test(NAME circle_homogenous_tria_dok_seq
+  COMMAND ./Poisson_dg
+  ARGS
+    -A,//fem/linear-system/@name=SequentialBasicLinearSystem
+    -A,//fem/solution-comparison-file=check/circle_homogenous_tria.txt
+    inputs/circle.2D.arc)
+
+arcanefem_add_seq_test(NAME circle_neumann_tria_dok_seq
+  COMMAND ./Poisson_dg
+  ARGS
+    -A,//fem/linear-system/@name=SequentialBasicLinearSystem
+    -A,//fem/solution-comparison-file=check/circle.2D.neumann.txt
+    inputs/circle.2D.neumann.arc)
+
+#--------------# ALINA TESTS #--------------#
+if(FEMUTILS_HAS_SOLVER_BACKEND_ALINA)
+  arcanefem_add_seq_test(NAME circle_homogenous_tria_dok_alina
+    COMMAND ./Poisson_dg
+    ARGS
+      -A,//fem/linear-system/@name=AlinaLinearSystem
+      -A,//fem/solution-comparison-file=check/circle_homogenous_tria.txt
+      inputs/circle.2D.arc)
+
+  arcanefem_add_seq_test(NAME circle_homogenous_tria_csr_alina
+    COMMAND ./Poisson_dg
+    ARGS
+      -A,//fem/matrix-format=CSR
+      -A,//fem/linear-system/@name=AlinaLinearSystem
+      -A,//fem/solution-comparison-file=check/circle_homogenous_tria.txt
+      inputs/circle.2D.arc)
+endif()
+
+#--------------# PETSC AND ALEPH TESTS #--------------#
 if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
   arcanefem_add_seq_test(NAME circle_homogenous_tria
     COMMAND ./Poisson_dg
@@ -54,7 +88,14 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       -A,//fem/solution-comparison-file=check/circle_homogenous_tria.txt
       inputs/circle.2D.arc)
 
-  arcanefem_add_seq_test(NAME circle_homogenous_tria_petsc
+  arcanefem_add_seq_test(NAME circle_homogenous_tria_csr_aleph
+    COMMAND ./Poisson_dg
+    ARGS
+      -A,//fem/matrix-format=CSR
+      -A,//fem/solution-comparison-file=check/circle_homogenous_tria.txt
+      inputs/circle.2D.arc)
+
+  arcanefem_add_full_test(NAME circle_homogenous_tria_petsc
     COMMAND ./Poisson_dg
     ARGS
       -A,//fem/solution-comparison-file=check/circle_homogenous_tria.txt
@@ -74,13 +115,13 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       -A,//meshes/mesh/filename=meshes/circle_cut.quad-tria.msh
       inputs/circle.2D.arc)
 
-    arcanefem_add_seq_test(NAME circle_neumann_tria_petsc
-      COMMAND ./Poisson_dg
-      ARGS
-        -A,//fem/matrix-format=CSR
-        -A,//fem/linear-system/@name=PetscLinearSystem
-        -A,//fem/solution-comparison-file=check/circle.2D.neumann.txt
-        inputs/circle.2D.neumann.arc)
+  arcanefem_add_full_test(NAME circle_neumann_tria_petsc
+    COMMAND ./Poisson_dg
+    ARGS
+      -A,//fem/matrix-format=CSR
+      -A,//fem/linear-system/@name=PetscLinearSystem
+      -A,//fem/solution-comparison-file=check/circle.2D.neumann.txt
+      inputs/circle.2D.neumann.arc)
 
     arcanefem_add_seq_test(NAME cube_constant_3d_hexa
       COMMAND ./Poisson_dg
@@ -103,7 +144,7 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
         -A,//meshes/mesh/filename=meshes/circle_cut-tria.med
         -A,//fem/solution-comparison-file=check/circle_homogenous_tria.txt
         inputs/circle.2D.arc)
-    arcanefem_add_seq_test(NAME circle_homogenous_tria_med_petsc
+    arcanefem_add_full_test(NAME circle_homogenous_tria_med_petsc
       COMMAND ./Poisson_dg
       ARGS
         -A,//meshes/mesh/filename=meshes/circle_cut-tria.med
@@ -116,6 +157,14 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       ARGS
         -A,//fem/solution-comparison-file=check/circle_homogenous_quad_tria.txt
         -A,//meshes/mesh/filename=meshes/circle_cut-quad-tria.med
+        inputs/circle.2D.arc)
+    arcanefem_add_full_test(NAME circle_homogenous_quad_tria_med_petsc
+      COMMAND ./Poisson_dg
+      ARGS
+        -A,//meshes/mesh/filename=meshes/circle_cut-quad-tria.med
+        -A,//fem/matrix-format=CSR
+        -A,//fem/linear-system/@name=PetscLinearSystem
+        -A,//fem/solution-comparison-file=check/circle_homogenous_quad_tria.txt
         inputs/circle.2D.arc)
     arcanefem_add_seq_test(NAME circle_homogenous_quad_med
       COMMAND ./Poisson_dg
@@ -130,8 +179,16 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
   endif()
 endif()
 
-if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
-  arcanefem_add_seq_test(NAME circle_homogenous_tria_hypre
+#--------------# HYPRE TESTS #--------------#
+if(FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
+  arcanefem_add_seq_test(NAME circle_homogenous_tria_dok_hypre
+    COMMAND ./Poisson_dg
+    ARGS
+      -A,//fem/linear-system/@name=HypreLinearSystem
+      -A,//fem/solution-comparison-file=check/circle_homogenous_tria.txt
+      inputs/circle.2D.arc)
+
+  arcanefem_add_full_test(NAME circle_homogenous_tria_hypre
     COMMAND ./Poisson_dg
     ARGS
       -A,//fem/matrix-format=CSR
@@ -139,11 +196,22 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       -A,//fem/solution-comparison-file=check/circle_homogenous_tria.txt
       inputs/circle.2D.arc)
 
-  arcanefem_add_seq_test(NAME circle_neumann_tria_hypre
+  arcanefem_add_full_test(NAME circle_neumann_tria_hypre
     COMMAND ./Poisson_dg
     ARGS
       -A,//fem/matrix-format=CSR
       -A,//fem/solution-comparison-file=check/circle.2D.neumann.txt
       -A,//fem/linear-system/@name=HypreLinearSystem
       inputs/circle.2D.neumann.arc)
+
+  if(MEDFile_FOUND)
+    arcanefem_add_full_test(NAME circle_homogenous_quad_tria_med_hypre
+      COMMAND ./Poisson_dg
+      ARGS
+        -A,//meshes/mesh/filename=meshes/circle_cut-quad-tria.med
+        -A,//fem/matrix-format=CSR
+        -A,//fem/linear-system/@name=HypreLinearSystem
+        -A,//fem/solution-comparison-file=check/circle_homogenous_quad_tria.txt
+        inputs/circle.2D.arc)
+  endif()
 endif()

@@ -88,7 +88,16 @@ compute()
   info() << "[ArcaneFem-Info] Matrix format used " << m_matrix_format;
   m_linear_system.reset();
   m_linear_system.setLinearSystemFactory(options()->linearSystem());
-  m_linear_system.initialize(subDomain(), acceleratorMng()->defaultRunner(), m_dof_family, "Solver");
+
+  const String ls_service = options()->linearSystem.serviceName();
+  const eLinearSystemMatrixFormat ls_format = m_matrix_format == "CSR" ? eLinearSystemMatrixFormat::Csr : eLinearSystemMatrixFormat::DoK;
+  if (ls_service == "PetscLinearSystem" || ls_service == "HypreLinearSystem" ||
+      ls_service == "AlephLinearSystem" || ls_service == "AlinaLinearSystem") {
+    m_linear_system.initialize(subDomain(), acceleratorMng()->defaultRunner(), m_dof_family, "Solver", ls_format);
+  }
+  else {
+    m_linear_system.initialize(subDomain(), acceleratorMng()->defaultRunner(), m_dof_family, "Solver");
+  }
 
   if (m_petsc_flags != NULL) {
     CommandLineArguments args = ArcaneFemFunctions::GeneralFunctions::getPetscFlagsFromCommandline(m_petsc_flags);
@@ -286,7 +295,7 @@ _assembleLinearSystem()
   UniqueArray<QuadraturePoint> quadrature;
 
   // Volume terms: (∇v, ∇u)_K and (v,f)_K.
-  ENUMERATE_ (Cell, icell, allCells()) {
+  ENUMERATE_ (Cell, icell, ownCells()) {
     Cell cell = *icell;
     Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
     m_compute_cell_quadrature(cell, m_node_coord, quadrature);
@@ -316,6 +325,11 @@ _assembleLinearSystem()
 
     Cell cell_i = face.cell(0);
     Cell cell_j = face.cell(1);
+    const bool own_i = cell_i.isOwn();
+    const bool own_j = cell_j.isOwn();
+    if (!own_i && !own_j)
+      continue;
+
     Real3 center_i = ArcaneFemFunctions::MeshOperation::computeCentroid(cell_i, m_node_coord);
     Real3 center_j = ArcaneFemFunctions::MeshOperation::computeCentroid(cell_j, m_node_coord);
     Real3 normal = m_compute_face_normal(face, cell_i, m_node_coord);
@@ -345,18 +359,22 @@ _assembleLinearSystem()
           // - <[[v]], {∇u·n}> = - <v_i - v_j, 0.5(∇u_i·n + ∇u_j·n)>
           // - <{∇v·n}, [[u]]> = - <0.5(∇v_i·n + ∇v_j·n), u_i - u_j>
           // + <σ[[v]], [[u]]> = <σ(v_i - v_j), u_i - u_j>
-          add_matrix_value(row_i, column_i, weight * (
-            -0.5 * phi_i[i] * grad_n[j] - 0.5 * grad_n[i] * phi_i[j]
-            + sigma * phi_i[i] * phi_i[j]));
-          add_matrix_value(row_i, column_j, weight * (
-            -0.5 * phi_i[i] * grad_n[j] + 0.5 * grad_n[i] * phi_j[j]
-            - sigma * phi_i[i] * phi_j[j]));
-          add_matrix_value(row_j, column_i, weight * (
-            0.5 * phi_j[i] * grad_n[j] - 0.5 * grad_n[i] * phi_i[j]
-            - sigma * phi_j[i] * phi_i[j]));
-          add_matrix_value(row_j, column_j, weight * (
-            0.5 * phi_j[i] * grad_n[j] + 0.5 * grad_n[i] * phi_j[j]
-            + sigma * phi_j[i] * phi_j[j]));
+          if (own_i) {
+            add_matrix_value(row_i, column_i, weight * (
+              -0.5 * phi_i[i] * grad_n[j] - 0.5 * grad_n[i] * phi_i[j]
+              + sigma * phi_i[i] * phi_i[j]));
+            add_matrix_value(row_i, column_j, weight * (
+              -0.5 * phi_i[i] * grad_n[j] + 0.5 * grad_n[i] * phi_j[j]
+              - sigma * phi_i[i] * phi_j[j]));
+          }
+          if (own_j) {
+            add_matrix_value(row_j, column_i, weight * (
+              0.5 * phi_j[i] * grad_n[j] - 0.5 * grad_n[i] * phi_i[j]
+              - sigma * phi_j[i] * phi_i[j]));
+            add_matrix_value(row_j, column_j, weight * (
+              0.5 * phi_j[i] * grad_n[j] + 0.5 * grad_n[i] * phi_j[j]
+              + sigma * phi_j[i] * phi_j[j]));
+          }
         }
       }
     }
@@ -377,6 +395,8 @@ _assembleLinearSystem()
       ENUMERATE_ (Face, iface, face_group) {
         Face face = *iface;
         Cell cell = face.cell(0);
+        if (!cell.isOwn())
+          continue;
         Real3 center = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
         Real3 normal = m_compute_face_normal(face, cell, m_node_coord);
         Real grad_n[4];
@@ -415,6 +435,8 @@ _assembleLinearSystem()
       ENUMERATE_ (Face, iface, face_group) {
         Face face = *iface;
         Cell cell = face.cell(0);
+        if (!cell.isOwn())
+          continue;
         Real3 center = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
 
         m_compute_face_quadrature(face, m_node_coord, quadrature);
