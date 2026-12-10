@@ -61,7 +61,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
     -A,//fem/petsc-flags=-ksp_type\ cg\ -mat_block_size\ 2\ -ksp_rtol\ 1e-8\ -pc_type\ gamg\ -pc_gamg_threshold\ 0.001
     -A,//fem/linear-system/epsilon=1.0e-8)
 
-  arcanefem_add_full_test(NAME petsc_gamg_near_null_space
+  arcanefem_add_full_test(NO_GPU_MPI NAME petsc_gamg_near_null_space
     COMMAND ./Elastoplasticity
     ARGS
       -A,//fem/solution-comparison-file=check/2D.quater.cylinder.t20.txt
@@ -251,7 +251,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       ${SOLVER_PETSC_DIRECT_CG}
       inputs/2D.quater.cylinder.vonMises.arc)
 
-  arcanefem_add_full_test(NAME 2D_Strip_footing_drucker_prager_bsr_petsc-direct
+  arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Strip_footing_drucker_prager_bsr_petsc-direct
     COMMAND ./Elastoplasticity
     ARGS
       -A,//fem/solution-comparison-file=check/2D.strip.footing.drucker_prager.t12.txt
@@ -259,7 +259,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       ${SOLVER_PETSC_DIRECT_CG}
       inputs/2D.strip.footing.DruckerPrager.arc)
 
-  arcanefem_add_full_test(NAME 2D_Strip_footing_drucker_prager_af-bsr_petsc-direct
+  arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Strip_footing_drucker_prager_af-bsr_petsc-direct
     COMMAND ./Elastoplasticity
     ARGS
       -A,//fem/solution-comparison-file=check/2D.strip.footing.drucker_prager.t12.txt
@@ -267,7 +267,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       ${SOLVER_PETSC_DIRECT_CG}
       inputs/2D.strip.footing.DruckerPrager.arc)
 
-  arcanefem_add_full_test(NAME 2D_Strip_footing_drucker_prager_bsr_local_petsc-direct
+  arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Strip_footing_drucker_prager_bsr_local_petsc-direct
     COMMAND ./Elastoplasticity
     ARGS
       -A,//fem/solution-comparison-file=check/2D.strip.footing.drucker_prager.t12.txt
@@ -276,7 +276,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       ${SOLVER_PETSC_DIRECT_CG}
       inputs/2D.strip.footing.DruckerPrager.arc)
 
-  arcanefem_add_full_test(NAME 2D_Strip_footing_drucker_prager_af-bsr_local_petsc-direct
+  arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Strip_footing_drucker_prager_af-bsr_local_petsc-direct
     COMMAND ./Elastoplasticity
     ARGS
       -A,//fem/solution-comparison-file=check/2D.strip.footing.drucker_prager.t12.txt
@@ -285,7 +285,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       ${SOLVER_PETSC_DIRECT_CG}
       inputs/2D.strip.footing.DruckerPrager.arc)
 
-  arcanefem_add_full_test(NAME 2D_Quater_cylinder_von_mises_bsr_petsc-direct
+  arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Quater_cylinder_von_mises_bsr_petsc-direct
     COMMAND ./Elastoplasticity
     ARGS
       -A,//fem/solution-comparison-file=check/2D.quater.cylinder.t20.txt
@@ -293,7 +293,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       ${SOLVER_PETSC_DIRECT_CG}
       inputs/2D.quater.cylinder.vonMises.arc)
 
-    arcanefem_add_full_test(NAME 2D_Quater_cylinder_von_mises_af-bsr_petsc-direct
+    arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Quater_cylinder_von_mises_af-bsr_petsc-direct
       COMMAND ./Elastoplasticity
       ARGS
         -A,//fem/solution-comparison-file=check/2D.quater.cylinder.t20.txt
@@ -301,7 +301,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
         ${SOLVER_PETSC_DIRECT_CG}
         inputs/2D.quater.cylinder.vonMises.arc)
 
-    arcanefem_add_full_test(NAME 2D_Quater_cylinder_von_mises_bsr_local_petsc-direct
+    arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Quater_cylinder_von_mises_bsr_local_petsc-direct
       COMMAND ./Elastoplasticity
       ARGS
         -A,//fem/solution-comparison-file=check/2D.quater.cylinder.t20.txt
@@ -310,7 +310,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
         ${SOLVER_PETSC_DIRECT_CG}
         inputs/2D.quater.cylinder.vonMises.arc)
 
-    arcanefem_add_full_test(NAME 2D_Quater_cylinder_von_mises_af-bsr_local_petsc-direct
+    arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Quater_cylinder_von_mises_af-bsr_local_petsc-direct
       COMMAND ./Elastoplasticity
       ARGS
         -A,//fem/solution-comparison-file=check/2D.quater.cylinder.t20.txt
@@ -460,7 +460,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       ${SOLVER_HYPRE_CG}
       inputs/2D.quater.cylinder.vonMises.arc)
 
-  arcanefem_add_full_test(NAME 2D_Quater_cylinder_von_mises_bsr_hypre
+  arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Quater_cylinder_von_mises_bsr_hypre
     COMMAND ./Elastoplasticity
     ARGS
       -A,//fem/solution-comparison-file=check/2D.quater.cylinder.t20.txt
@@ -468,7 +468,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       ${SOLVER_HYPRE_CG}
       inputs/2D.quater.cylinder.vonMises.arc)
 
-  arcanefem_add_full_test(NAME 2D_Quater_cylinder_von_mises_af-bsr_hypre
+  arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Quater_cylinder_von_mises_af-bsr_hypre
     COMMAND ./Elastoplasticity
     ARGS
       -A,//fem/solution-comparison-file=check/2D.quater.cylinder.t20.txt
@@ -476,7 +476,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       ${SOLVER_HYPRE_CG}
       inputs/2D.quater.cylinder.vonMises.arc)
 
-  arcanefem_add_full_test(NAME 2D_Quater_cylinder_von_mises_bsr_local_hypre
+  arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Quater_cylinder_von_mises_bsr_local_hypre
     COMMAND ./Elastoplasticity
     ARGS
       -A,//fem/solution-comparison-file=check/2D.quater.cylinder.t20.txt
@@ -485,7 +485,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       ${SOLVER_HYPRE_CG}
       inputs/2D.quater.cylinder.vonMises.arc)
 
-  arcanefem_add_full_test(NAME 2D_Quater_cylinder_von_mises_af-bsr_local_hypre
+  arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Quater_cylinder_von_mises_af-bsr_local_hypre
     COMMAND ./Elastoplasticity
     ARGS
       -A,//fem/solution-comparison-file=check/2D.quater.cylinder.t20.txt
@@ -494,7 +494,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       ${SOLVER_HYPRE_CG}
       inputs/2D.quater.cylinder.vonMises.arc)
 
-  arcanefem_add_full_test(NAME 2D_Strip_footing_drucker_prager_bsr_hypre
+  arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Strip_footing_drucker_prager_bsr_hypre
     COMMAND ./Elastoplasticity
     ARGS
       -A,//fem/solution-comparison-file=check/2D.strip.footing.drucker_prager.t12.txt
@@ -502,7 +502,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       ${SOLVER_HYPRE_CG}
       inputs/2D.strip.footing.DruckerPrager.arc)
 
-  arcanefem_add_full_test(NAME 2D_Strip_footing_drucker_prager_af-bsr_hypre
+  arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Strip_footing_drucker_prager_af-bsr_hypre
     COMMAND ./Elastoplasticity
     ARGS
       -A,//fem/solution-comparison-file=check/2D.strip.footing.drucker_prager.t12.txt
@@ -510,7 +510,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       ${SOLVER_HYPRE_CG}
       inputs/2D.strip.footing.DruckerPrager.arc)
 
-  arcanefem_add_full_test(NAME 2D_Strip_footing_drucker_prager_bsr_local_hypre
+  arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Strip_footing_drucker_prager_bsr_local_hypre
     COMMAND ./Elastoplasticity
     ARGS
       -A,//fem/solution-comparison-file=check/2D.strip.footing.drucker_prager.t12.txt
@@ -519,7 +519,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       ${SOLVER_HYPRE_CG}
       inputs/2D.strip.footing.DruckerPrager.arc)
 
-  arcanefem_add_full_test(NAME 2D_Strip_footing_drucker_prager_af-bsr_local_hypre
+  arcanefem_add_full_test(NO_GPU_MPI NAME 2D_Strip_footing_drucker_prager_af-bsr_local_hypre
     COMMAND ./Elastoplasticity
     ARGS
 			-A,//fem/solution-comparison-file=check/2D.strip.footing.drucker_prager.t12.txt
