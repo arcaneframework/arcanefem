@@ -116,30 +116,29 @@ computeCellQuadrature3D(Cell cell, const VariableNodeReal3& node_coord,
                         Array<DgQuadraturePoint>& quadrature)
 {
   quadrature.clear();
-  Real3 center = MeshOperation::computeCentroid(cell, node_coord);
+  const Real3 center = MeshOperation::computeCentroid(cell, node_coord);
+  Real total_volume = 0.0;
+  Real3 moment{};
+
+  // Signed tetrahedral moments cancel contributions outside concave cells.
   for (Face face : cell.faces()) {
-    Real3 anchor = node_coord[face.nodeId(0)];
+    const Real3 a = node_coord[face.nodeId(0)] - center;
     for (Int32 i = 1; i + 1 < face.nbNode(); ++i) {
-      Real3 b = node_coord[face.nodeId(i)];
-      Real3 c = node_coord[face.nodeId(i + 1)];
-      Real volume = math::dot(anchor - center, math::cross(b - center, c - center)) / 6.0;
+      const Real3 b = node_coord[face.nodeId(i)] - center;
+      const Real3 c = node_coord[face.nodeId(i + 1)] - center;
+      Real volume = math::dot(a, math::cross(b, c)) / 6.0;
       if (cell == face.frontCell())
         volume *= -1.0;
       // Skip degenerate tetrahedra
       if (math::abs(volume) <= 1.0e-30)
         continue;
 
-      Real3 vertices[4] = { center, anchor, b, c };
-      Real3 tetra_center = (center + anchor + b + c) / 4.0;
-      quadrature.add({ tetra_center, -4.0 * volume / 5.0 });
-      for (Int32 vertex = 0; vertex < 4; ++vertex) {
-        Real3 point = { 0.0, 0.0, 0.0 };
-        for (Int32 j = 0; j < 4; ++j)
-          point += vertices[j] * ((j == vertex) ? 0.5 : 1.0 / 6.0);
-        quadrature.add({ point, 9.0 * volume / 20.0 });
-      }
+      total_volume += volume;
+      moment += volume * (a + b + c);
     }
   }
+  if (total_volume != 0.0)
+    quadrature.add({ center + moment / (4.0 * total_volume), math::abs(total_volume) });
 }
 
 /*---------------------------------------------------------------------------*/

@@ -64,7 +64,7 @@ class DgQuadrature
   computeFaceQuadrature3D(Face face, const VariableNodeReal3& node_coord,
                           Array<DgQuadraturePoint>& quadrature);
 
-  /** @brief Degree-three quadrature for a closed polyhedron with planar faces. */
+  /** @brief One-point volume centroid quadrature for a closed polyhedron with planar faces. */
   static void
   computeCellQuadrature3D(Cell cell, const VariableNodeReal3& node_coord,
                           Array<DgQuadraturePoint>& quadrature);
