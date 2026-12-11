@@ -50,11 +50,11 @@ class MeshOperation
 
   static inline Real computeAreaPolygon2D(ItemWithNodes item, const VariableNodeReal3& node_coord)
   {
-    Int8 n = item.nbNode();
+    Int32 n = item.nbNode();
     Real area = 0.0;
 
-    for (Int8 i = 0; i < n; ++i) {
-      Int8 j = (i + 1) % n;
+    for (Int32 i = 0; i < n; ++i) {
+      Int32 j = (i + 1) % n;
 
       const Real3& pi = node_coord[item.nodeId(i)];
       const Real3& pj = node_coord[item.nodeId(j)];
@@ -218,10 +218,10 @@ class MeshOperation
    */
   static inline Real3 computeCentroid(ItemWithNodes item, const VariableNodeReal3& node_coord)
   {
-    Int8 nb_node = item.nbNode();
+    Int32 nb_node = item.nbNode();
     Real3 centroid = { 0., 0., 0. };
 
-    for (Int8 i = 0; i < nb_node; ++i) {
+    for (Int32 i = 0; i < nb_node; ++i) {
       Real3 vertex = node_coord[item.nodeId(i)];
       centroid.x += vertex.x;
       centroid.y += vertex.y;
