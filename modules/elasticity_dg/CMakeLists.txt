@@ -29,6 +29,7 @@ file(COPY
 
 if(MEDFile_FOUND)
   file(COPY
+    "${MED_DIR}/animals_2D.med"
     "${MED_DIR}/square_poly.med"
     "${MED_DIR}/square_tria.med"
     DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/meshes"
@@ -204,6 +205,12 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       inputs/square.2D.patch.dg.arc)
 
   if(MEDFile_FOUND)
+    arcanefem_add_full_test(NAME animals_2d_med
+      COMMAND ./Elasticity_dg
+      ARGS
+        -A,//fem/solution-comparison-file=check/animals.2D.txt
+        inputs/animals.2D.arc)
+
     arcanefem_add_full_test(NAME square_tria_med_csr_petsc-direct
       COMMAND ./Elasticity_dg
       ARGS

@@ -36,6 +36,7 @@ set(MED_FILES
     circle_cut-quad-tria.med
     circle_cut-quad.med
     circle_cut-poly.med
+    animals_2D.med
 )
 foreach(MSH_FILES IN LISTS MSH_FILES)
     file(COPY ${MSH_DIR}/${MSH_FILES} DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/meshes)
@@ -146,6 +147,12 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
 
   if(MEDFile_FOUND)
     message(STATUS "MEDFile found: ${MEDFile_FOUND}")
+    arcanefem_add_full_test(NAME animals_2d_med
+      COMMAND ./Poisson_dg
+      ARGS
+        -A,//fem/solution-comparison-file=check/animals.2D.txt
+        inputs/animals.2D.arc)
+
     arcanefem_add_seq_test(NAME circle_homogenous_tria_med
       COMMAND ./Poisson_dg
       ARGS
