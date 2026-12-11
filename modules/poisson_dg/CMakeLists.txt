@@ -28,6 +28,7 @@ set(MSH_FILES
     circle_cut.msh
     circle_cut.quad-tria.msh
     3x3x3_cube_hexa8.msh
+    concave_hexa_pair.msh
     unit_cube.msh
 )
 set(MED_FILES
@@ -61,6 +62,13 @@ arcanefem_add_seq_test(NAME circle_neumann_tria_dok_seq
     -A,//fem/linear-system/@name=SequentialBasicLinearSystem
     -A,//fem/solution-comparison-file=check/circle.2D.neumann.txt
     inputs/circle.2D.neumann.arc)
+
+arcanefem_add_seq_test(NAME concave_3d_dok_seq
+  COMMAND ./Poisson_dg
+  ARGS
+    -A,//fem/linear-system/@name=SequentialBasicLinearSystem
+    -A,//fem/solution-comparison-file=check/concave.3D.txt
+    inputs/concave.3D.arc)
 
 #--------------# ALINA TESTS #--------------#
 if(FEMUTILS_HAS_SOLVER_BACKEND_ALINA)
