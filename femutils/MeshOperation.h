@@ -322,12 +322,11 @@ class MeshOperation
     Real3 edge = node_coord[face.nodeId(1)] - node_coord[face.nodeId(0)];
     Real3 normal = { edge.y, -edge.x, 0.0 };
     Real norm = normal.normL2();
-    const bool is_front_cell = cell == face.frontCell();
 #ifdef ARCANE_CHECK
     if (norm <= 1.0e-30)
       ARCANE_FATAL("Degenerate face {0} has a zero normal", face.uniqueId());
 #endif
-    if (is_front_cell)
+    if (cell == face.frontCell())
       normal = -normal;
     return normal / norm;
   }
@@ -335,11 +334,8 @@ class MeshOperation
   /*---------------------------------------------------------------------------*/
   /** @brief Computes the polygon unit normal directed out of a 3D cell.
    *
-   * This method calculates the unit normal vector of a face in 3D space using
-   * Newell's method, ensuring that it is directed outward  from the specified
-   * cell. The normal vector is computed based on the vertices of the face and
-   * is normalized to have a  length  of one. The  orientation  is adjusted to
-   * ensure it points away from the cell's centroid.
+   * Newell's method applied to the ordered face nodes gives the outward
+   * normal for the backCell. The frontCell uses the opposite normal.
    */
   /*---------------------------------------------------------------------------*/
   static inline Real3 computeOutwardUnitNormalPolygon3D(Face face, Cell cell, const VariableNodeReal3& node_coord)
@@ -357,10 +353,9 @@ class MeshOperation
     if (norm <= 1.0e-30)
       ARCANE_FATAL("Degenerate face {0} has a zero normal", face.uniqueId());
 #endif
-    normal = normal / norm;
-    if (math::dot(normal, computeCentroid(face, node_coord) - computeCentroid(cell, node_coord)) < 0.0)
+    if (cell == face.frontCell())
       normal = -normal;
-    return normal;
+    return normal / norm;
   }
 
   /*---------------------------------------------------------------------------*/
