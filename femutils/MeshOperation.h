@@ -311,28 +311,25 @@ class MeshOperation
   }
 
   /*---------------------------------------------------------------------------*/
-  /** @brief Computes the unit edge normal directed out of a 2D cell.
+  /** @brief Computes the unit edge normal directed out of a 2D polygon.
    *
-   * This method calculates the unit normal vector of a face in 2D space, ensuring
-   * that it is directed outward from the  specified  cell. The  normal  vector is
-   * computed based on  the  edge  defined by the  face's  nodes and is normalized
-   * to have a length of one. The orientation is adjusted to ensure it points away
-   * from the cell's centroid.
+   * Rotating the directed face edge clockwise gives the outward normal for
+   * the backCell (Left). The frontCell (Right) uses the opposite normal.
    */
   /*---------------------------------------------------------------------------*/
-  static inline Real3 computeOutwardUnitNormalEdge2D(Face face, Cell cell, const VariableNodeReal3& node_coord)
+  static inline Real3 computeOutwardUnitNormalPolygonEdge2D(Face face, Cell cell, const VariableNodeReal3& node_coord)
   {
     Real3 edge = node_coord[face.nodeId(1)] - node_coord[face.nodeId(0)];
     Real3 normal = { edge.y, -edge.x, 0.0 };
     Real norm = normal.normL2();
+    const bool is_front_cell = cell == face.frontCell();
 #ifdef ARCANE_CHECK
     if (norm <= 1.0e-30)
       ARCANE_FATAL("Degenerate face {0} has a zero normal", face.uniqueId());
 #endif
-    normal = normal / norm;
-    if (math::dot(normal, computeCentroid(face, node_coord) - computeCentroid(cell, node_coord)) < 0.0)
+    if (is_front_cell)
       normal = -normal;
-    return normal;
+    return normal / norm;
   }
 
   /*---------------------------------------------------------------------------*/

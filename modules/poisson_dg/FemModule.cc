@@ -39,7 +39,7 @@ startInit()
   m_dimension = mesh()->dimension();
   if (m_dimension == 2) {
     m_compute_dg_penalty_length = &ArcaneFemFunctions::MeshOperation::computeDGPenaltyLength2D;
-    m_compute_face_normal = &ArcaneFemFunctions::MeshOperation::computeOutwardUnitNormalEdge2D;
+    m_compute_face_normal = &ArcaneFemFunctions::MeshOperation::computeOutwardUnitNormalPolygonEdge2D;
     m_compute_cell_quadrature = &ArcaneFemFunctions::DgQuadrature::computeCellQuadrature2D;
     m_compute_face_quadrature = &ArcaneFemFunctions::DgQuadrature::computeFaceQuadrature2D;
   }
