@@ -39,13 +39,13 @@ startInit()
   m_dimension = mesh()->dimension();
   if (m_dimension == 2) {
     m_compute_dg_penalty_length = &ArcaneFemFunctions::MeshOperation::computeDGPenaltyLength2D;
-    m_compute_face_normal = &ArcaneFemFunctions::MeshOperation::computeOutwardUnitNormalPolygonEdge2D;
+    m_compute_face_normal = &ArcaneFemFunctions::MeshOperation::computeUnitNormalPolygonEdge2D;
     m_compute_cell_quadrature = &ArcaneFemFunctions::DgQuadrature::computeCellQuadrature2D;
     m_compute_face_quadrature = &ArcaneFemFunctions::DgQuadrature::computeFaceQuadrature2D;
   }
   else if (m_dimension == 3) {
     m_compute_dg_penalty_length = &ArcaneFemFunctions::MeshOperation::computeDGPenaltyLength3D;
-    m_compute_face_normal = &ArcaneFemFunctions::MeshOperation::computeOutwardUnitNormalPolygon3D;
+    m_compute_face_normal = &ArcaneFemFunctions::MeshOperation::computeUnitNormalPolygon3D;
     m_compute_cell_quadrature = &ArcaneFemFunctions::DgQuadrature::computeCellQuadrature3D;
     m_compute_face_quadrature = &ArcaneFemFunctions::DgQuadrature::computeFaceQuadrature3D;
   }
@@ -323,8 +323,8 @@ _assembleLinearSystem()
     if (face.nbCell() != 2)
       continue;
 
-    Cell cell_i = face.cell(0);
-    Cell cell_j = face.cell(1);
+    Cell cell_i = face.backCell();
+    Cell cell_j = face.frontCell();
     const bool own_i = cell_i.isOwn();
     const bool own_j = cell_j.isOwn();
     if (!own_i && !own_j)
@@ -332,7 +332,7 @@ _assembleLinearSystem()
 
     Real3 center_i = ArcaneFemFunctions::MeshOperation::computeCentroid(cell_i, m_node_coord);
     Real3 center_j = ArcaneFemFunctions::MeshOperation::computeCentroid(cell_j, m_node_coord);
-    Real3 normal = m_compute_face_normal(face, cell_i, m_node_coord);
+    Real3 normal = m_compute_face_normal(face, m_node_coord);
     Real grad_n[4];
     for (Int32 i = 0; i < m_nb_dof_per_cell; ++i)
       grad_n[i] = math::dot(gradients[i], normal);
@@ -394,11 +394,14 @@ _assembleLinearSystem()
 
       ENUMERATE_ (Face, iface, face_group) {
         Face face = *iface;
-        Cell cell = face.cell(0);
+        Cell cell = face.boundaryCell();
+
         if (!cell.isOwn())
           continue;
         Real3 center = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
-        Real3 normal = m_compute_face_normal(face, cell, m_node_coord);
+        Real3 normal = m_compute_face_normal(face, m_node_coord);
+        if (cell == face.frontCell())
+          normal = -normal;
         Real grad_n[4];
         for (Int32 i = 0; i < m_nb_dof_per_cell; ++i)
           grad_n[i] = math::dot(gradients[i], normal);
@@ -434,7 +437,8 @@ _assembleLinearSystem()
 
       ENUMERATE_ (Face, iface, face_group) {
         Face face = *iface;
-        Cell cell = face.cell(0);
+        Cell cell = face.boundaryCell();
+
         if (!cell.isOwn())
           continue;
         Real3 center = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
