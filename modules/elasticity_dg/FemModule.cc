@@ -339,13 +339,13 @@ _assembleInteriorFaces()
     if (face.nbCell() != 2)
       continue;
 
-    const Cell cells[] = { face.cell(0), face.cell(1) };
+    const Cell cells[] = { face.backCell(), face.frontCell() };
 
     if (!cells[0].isOwn() && !cells[1].isOwn())
       continue;
 
     const Real measure = _faceQuadrature(face, quadrature);
-    const Real3 normal = ArcaneFemFunctions::MeshOperation::computeOutwardUnitNormalEdge2D(face, cells[0], m_node_coord);
+    const Real3 normal = ArcaneFemFunctions::MeshOperation::computeUnitNormalPolygonEdge2D(face, m_node_coord);
 
     const auto traction = _basisTractions2D(normal);
     const Real penalty = _facePenalty(measure, cells[0], cells[1]);
@@ -443,7 +443,7 @@ _assembleBoundaryFaces()
 
     ENUMERATE_FACE (iface, condition->getSurface()) {
       Face face = *iface;
-      Cell cell = face.cell(0);
+      Cell cell = face.boundaryCell();
 
       if (!cell.isOwn())
         continue;
@@ -451,7 +451,7 @@ _assembleBoundaryFaces()
       const Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
       const Real measure = _faceQuadrature(face, quadrature);
       const Real penalty = _facePenalty(measure, cell, Cell());
-      const Real3 normal = ArcaneFemFunctions::MeshOperation::computeOutwardUnitNormalEdge2D(face, cell, m_node_coord);
+      const Real3 normal = ArcaneFemFunctions::MeshOperation::computeOutwardUnitNormalPolygonEdge2D(face, cell, m_node_coord);
       const auto traction = _basisTractions2D(normal);
 
       DoFLocalId cell_dofs[6];
@@ -524,7 +524,7 @@ _assembleBoundaryFaces()
 
     ENUMERATE_FACE (iface, condition->getSurface()) {
       Face face = *iface;
-      Cell cell = face.cell(0);
+      Cell cell = face.boundaryCell();
 
       if (!cell.isOwn())
         continue;
