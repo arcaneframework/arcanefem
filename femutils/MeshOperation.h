@@ -311,13 +311,10 @@ class MeshOperation
   }
 
   /*---------------------------------------------------------------------------*/
-  /** @brief Computes the unit edge normal directed out of a 2D polygon.
-   *
-   * Rotating the directed face edge clockwise gives the outward normal for
-   * the backCell (Left). The frontCell (Right) uses the opposite normal.
+  /** @brief Computes unit edge normal from the back cell to the front cell.
    */
   /*---------------------------------------------------------------------------*/
-  static inline Real3 computeOutwardUnitNormalPolygonEdge2D(Face face, Cell cell, const VariableNodeReal3& node_coord)
+  static inline Real3 computeUnitNormalPolygonEdge2D(Face face, const VariableNodeReal3& node_coord)
   {
     Real3 edge = node_coord[face.nodeId(1)] - node_coord[face.nodeId(0)];
     Real3 normal = { edge.y, -edge.x, 0.0 };
@@ -326,19 +323,27 @@ class MeshOperation
     if (norm <= 1.0e-30)
       ARCANE_FATAL("Degenerate face {0} has a zero normal", face.uniqueId());
 #endif
-    if (cell == face.frontCell())
-      normal = -normal;
     return normal / norm;
   }
 
   /*---------------------------------------------------------------------------*/
-  /** @brief Computes the polygon unit normal directed out of a 3D cell.
-   *
-   * Newell's method applied to the ordered face nodes gives the outward
-   * normal for the backCell. The frontCell uses the opposite normal.
+  /** @brief Computes the unit edge normal directed out of the given 2D cell.
    */
   /*---------------------------------------------------------------------------*/
-  static inline Real3 computeOutwardUnitNormalPolygon3D(Face face, Cell cell, const VariableNodeReal3& node_coord)
+  static inline Real3 computeOutwardUnitNormalPolygonEdge2D(Face face, Cell cell, const VariableNodeReal3& node_coord)
+  {
+    Real3 normal = computeUnitNormalPolygonEdge2D(face, node_coord);
+    if (cell == face.frontCell())
+      normal = -normal;
+    return normal;
+  }
+
+  /*---------------------------------------------------------------------------*/
+  /** @brief Computes the unnormalized Newell normal in face node order.
+   * https://wikis.khronos.org/opengl/Calculating_a_Surface_Normal
+   */
+  /*---------------------------------------------------------------------------*/
+  static inline Real3 computeNewellNormalPolygon3D(Face face, const VariableNodeReal3& node_coord)
   {
     Real3 normal = { 0.0, 0.0, 0.0 };
     for (Int32 i = 0; i < face.nbNode(); ++i) {
@@ -348,13 +353,21 @@ class MeshOperation
       normal.y += (p.z - q.z) * (p.x + q.x);
       normal.z += (p.x - q.x) * (p.y + q.y);
     }
+    return normal;
+  }
+
+  /*---------------------------------------------------------------------------*/
+  /** @brief Computes the unit normal from the back cell to the front cell.
+   */
+  /*---------------------------------------------------------------------------*/
+  static inline Real3 computeUnitNormalPolygon3D(Face face, const VariableNodeReal3& node_coord)
+  {
+    Real3 normal = computeNewellNormalPolygon3D(face, node_coord);
     Real norm = normal.normL2();
 #ifdef ARCANE_CHECK
     if (norm <= 1.0e-30)
       ARCANE_FATAL("Degenerate face {0} has a zero normal", face.uniqueId());
 #endif
-    if (cell == face.frontCell())
-      normal = -normal;
     return normal / norm;
   }
 
