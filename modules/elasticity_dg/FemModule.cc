@@ -277,13 +277,12 @@ _assembleCells()
 
   UniqueArray<QuadraturePoint> quadrature;
 
-  // Try with FixedArray or NumMatrix ?
-  const Real stiffness[4][4] = {
-    { lambda + 2.0 * mu, 0.0, 0.0, lambda },
-    { 0.0, mu, mu, 0.0 },
-    { 0.0, mu, mu, 0.0 },
-    { lambda, 0.0, 0.0, lambda + 2.0 * mu }
-  };
+  // Todo: Imlement with simple constructor after Arcane update.
+  RealMatrix<4, 4> stiffness;
+  stiffness.setRow(0, { lambda + 2.0 * mu, 0.0, 0.0, lambda });
+  stiffness.setRow(1, { 0.0, mu, mu, 0.0 });
+  stiffness.setRow(2, { 0.0, mu, mu, 0.0 });
+  stiffness.setRow(3, { lambda, 0.0, 0.0, lambda + 2.0 * mu });
 
   ENUMERATE_ (Cell, icell, ownCells()) {
     Cell cell = *icell;
@@ -311,7 +310,7 @@ _assembleCells()
       DoFLocalId row = cell_dof.dofId(cell, i + 2);
 
       for (Int32 j = 0; j < 4; ++j) {
-        const Real value = measure * stiffness[i][j];
+        const Real value = measure * stiffness(i, j);
 
         if (value == 0.0)
           continue;
