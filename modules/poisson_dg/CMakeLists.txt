@@ -104,7 +104,7 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       -A,//fem/solution-comparison-file=check/circle_homogenous_tria.txt
       inputs/circle.2D.arc)
 
-  arcanefem_add_full_test(NAME circle_homogenous_tria_petsc
+  arcanefem_add_full_test(NAME circle_homogenous_tria_petsc-direct
     COMMAND ./Poisson_dg
     ARGS
       -A,//fem/solution-comparison-file=check/circle_homogenous_tria.txt
@@ -124,7 +124,7 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       -A,//meshes/mesh/filename=meshes/circle_cut.quad-tria.msh
       inputs/circle.2D.arc)
 
-  arcanefem_add_full_test(NAME circle_neumann_tria_petsc
+  arcanefem_add_full_test(NAME circle_neumann_tria_petsc-direct
     COMMAND ./Poisson_dg
     ARGS
       -A,//fem/matrix-format=CSR
@@ -132,7 +132,7 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       -A,//fem/solution-comparison-file=check/circle.2D.neumann.txt
       inputs/circle.2D.neumann.arc)
 
-    arcanefem_add_seq_test(NAME cube_constant_3d_hexa
+    arcanefem_add_seq_test(NAME cube_constant_3d_hexa_petsc-direct
       COMMAND ./Poisson_dg
       ARGS
         -A,//fem/matrix-format=CSR
@@ -147,9 +147,11 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
 
   if(MEDFile_FOUND)
     message(STATUS "MEDFile found: ${MEDFile_FOUND}")
-    arcanefem_add_full_test(NAME animals_2d_med
+    arcanefem_add_full_test(NAME animals_2d_med_petsc-direct
       COMMAND ./Poisson_dg
       ARGS
+        -A,//fem/matrix-format=CSR
+        -A,//fem/linear-system/@name=PetscLinearSystem
         -A,//fem/solution-comparison-file=check/animals.2D.txt
         inputs/animals.2D.arc)
 
@@ -159,7 +161,7 @@ if(FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
         -A,//meshes/mesh/filename=meshes/circle_cut-tria.med
         -A,//fem/solution-comparison-file=check/circle_homogenous_tria.txt
         inputs/circle.2D.arc)
-    arcanefem_add_full_test(NAME circle_homogenous_tria_med_petsc
+    arcanefem_add_full_test(NAME circle_homogenous_tria_med_petsc-direct
       COMMAND ./Poisson_dg
       ARGS
         -A,//meshes/mesh/filename=meshes/circle_cut-tria.med
