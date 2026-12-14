@@ -79,14 +79,20 @@ computeFaceQuadrature3D(Face face, const VariableNodeReal3& node_coord,
                         Array<DgQuadraturePoint>& quadrature)
 {
   quadrature.clear();
+  const Real3 newell_normal = MeshOperation::computeNewellNormalPolygon3D(face, node_coord);
+
+  // Signed areas cancel overlapping triangles when the center lies outside
   Real3 center = MeshOperation::computeCentroid(face, node_coord);
   for (Int32 i = 0; i < face.nbNode(); ++i) {
     Real3 b = node_coord[face.nodeId(i)];
     Real3 c = node_coord[face.nodeId((i + 1) % face.nbNode())];
-    Real triangle_area = 0.5 * math::cross(b - center, c - center).normL2();
+    const Real3 triangle_normal = math::cross(b - center, c - center);
+    Real triangle_area = 0.5 * triangle_normal.normL2();
     // Skip degenerate triangles
     if (triangle_area <= 1.0e-30)
       continue;
+    if (math::dot(triangle_normal, newell_normal) < 0.0)
+      triangle_area = -triangle_area;
     Real weight = triangle_area / 3.0;
     quadrature.add({ { (4.0 * center.x + b.x + c.x) / 6.0,
                        (4.0 * center.y + b.y + c.y) / 6.0,
@@ -116,9 +122,11 @@ computeCellQuadrature3D(Cell cell, const VariableNodeReal3& node_coord,
     for (Int32 i = 1; i + 1 < face.nbNode(); ++i) {
       Real3 b = node_coord[face.nodeId(i)];
       Real3 c = node_coord[face.nodeId(i + 1)];
-      Real volume = math::abs(math::dot(anchor - center, math::cross(b - center, c - center))) / 6.0;
+      Real volume = math::dot(anchor - center, math::cross(b - center, c - center)) / 6.0;
+      if (cell == face.frontCell())
+        volume *= -1.0;
       // Skip degenerate tetrahedra
-      if (volume <= 1.0e-30)
+      if (math::abs(volume) <= 1.0e-30)
         continue;
 
       Real3 vertices[4] = { center, anchor, b, c };

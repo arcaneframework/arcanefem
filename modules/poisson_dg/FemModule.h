@@ -90,7 +90,7 @@ class FemModulePoisson
 
   using QuadraturePoint = ArcaneFemFunctions::DgQuadraturePoint;
   using DGPenaltyLengthFunction = Real (*)(Cell, Face, const VariableNodeReal3&);
-  using FaceNormalFunction = Real3 (*)(Face, Cell, const VariableNodeReal3&);
+  using FaceNormalFunction = Real3 (*)(Face, const VariableNodeReal3&);
   using CellQuadratureFunction = void (*)(Cell, const VariableNodeReal3&, Array<QuadraturePoint>&);
   using FaceQuadratureFunction = void (*)(Face, const VariableNodeReal3&, Array<QuadraturePoint>&);
 
