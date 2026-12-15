@@ -91,7 +91,6 @@ class FemModulePoisson
   using QuadraturePoint = ArcaneFemFunctions::DgQuadraturePoint;
   using DGPenaltyLengthFunction = Real (*)(Cell, Face, const VariableNodeReal3&);
   using FaceNormalFunction = Real3 (*)(Face, const VariableNodeReal3&);
-  using CellQuadratureFunction = void (*)(Cell, const VariableNodeReal3&, Array<QuadraturePoint>&);
   using FaceQuadratureFunction = void (*)(Face, const VariableNodeReal3&, Array<QuadraturePoint>&);
 
   DoFLinearSystem m_linear_system;
@@ -106,7 +105,6 @@ class FemModulePoisson
 
   DGPenaltyLengthFunction m_compute_dg_penalty_length = nullptr;
   FaceNormalFunction m_compute_face_normal = nullptr;
-  CellQuadratureFunction m_compute_cell_quadrature = nullptr;
   FaceQuadratureFunction m_compute_face_quadrature = nullptr;
 
   String m_petsc_flags;
