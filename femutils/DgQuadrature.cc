@@ -22,40 +22,11 @@ namespace ArcaneFemFunctions
 {
 
 void DgQuadrature::
-computeCellQuadrature2D(Cell cell, const VariableNodeReal3& node_coord,
-                        Array<DgQuadraturePoint>& quadrature)
-{
-  quadrature.clear();
-
-  const Real3 origin = node_coord[cell.nodeId(0)];
-  const Int32 nb_node = cell.nbNode();
-
-  Real twice_area = 0.0;
-  Real3 moment{};
-
-  for (Int32 i = 1; i + 1 < nb_node; ++i) {
-    const Real3 a = node_coord[cell.nodeId(i)] - origin;
-    const Real3 b = node_coord[cell.nodeId(i + 1)] - origin;
-
-    const Real cross = a.x * b.y - a.y * b.x;
-
-    twice_area += cross;
-    moment += cross * (a + b);
-  }
-
-  if (twice_area != 0.0)
-    quadrature.add({ origin + moment / (3.0 * twice_area),
-                     0.5 * math::abs(twice_area) });
-}
-
-/*---------------------------------------------------------------------------*/
-
-void DgQuadrature::
 computeFaceQuadrature2D(Face face, const VariableNodeReal3& node_coord,
                         Array<DgQuadraturePoint>& quadrature)
 {
   quadrature.clear();
-  quadrature.add({ MeshOperation::computeCentroid(face, node_coord),
+  quadrature.add({ MeshOperation::computeCentroid(face.nodeIds(), node_coord.asArray()),
                    MeshOperation::computeLengthEdge2(face, node_coord) });
 }
 
@@ -82,7 +53,7 @@ computeFaceQuadrature3D(Face face, const VariableNodeReal3& node_coord,
   const Real3 newell_normal = MeshOperation::computeNewellNormalPolygon3D(face, node_coord);
 
   // Signed areas cancel overlapping triangles when the center lies outside
-  Real3 center = MeshOperation::computeCentroid(face, node_coord);
+  Real3 center = MeshOperation::computeCentroid(face.nodeIds(), node_coord.asArray());
   for (Int32 i = 0; i < face.nbNode(); ++i) {
     Real3 b = node_coord[face.nodeId(i)];
     Real3 c = node_coord[face.nodeId((i + 1) % face.nbNode())];
@@ -116,7 +87,7 @@ computeCellQuadrature3D(Cell cell, const VariableNodeReal3& node_coord,
                         Array<DgQuadraturePoint>& quadrature)
 {
   quadrature.clear();
-  const Real3 center = MeshOperation::computeCentroid(cell, node_coord);
+  const Real3 center = MeshOperation::computeCentroid(cell.nodeIds(), node_coord.asArray());
   Real total_volume = 0.0;
   Real3 moment{};
 
