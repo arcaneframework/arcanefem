@@ -54,6 +54,7 @@ class FemModuleElasticityDG
   void compute() override;
 
   void _buildCsrSparsity();
+  void _assembleCells();
 
  private:
 
@@ -94,7 +95,6 @@ class FemModuleElasticityDG
   void _getOtherParameters();
   void _initializeLinearSystem();
   void _assembleLinearSystem();
-  void _assembleCells();
   void _assembleInteriorFaces();
   void _assembleBoundaryFaces();
   void _solve();
