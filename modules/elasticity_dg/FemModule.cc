@@ -18,6 +18,7 @@
 #include <arcane/accelerator/NumArrayViews.h>
 #include <arcane/accelerator/RunCommandEnumerate.h>
 #include <arcane/accelerator/Scan.h>
+#include <arcane/accelerator/VariableViews.h>
 #include <arcane/core/UnstructuredMeshConnectivity.h>
 
 /*---------------------------------------------------------------------------*/
@@ -275,34 +276,74 @@ _assembleCells()
   VariableDoFReal& rhs_values = m_linear_system.rhsVariable();
   rhs_values.fill(0.0);
 
-  UniqueArray<QuadraturePoint> quadrature;
+  // Todo: Imlement with simple constructor after Arcane update.
+  RealMatrix<4, 4> stiffness;
+  stiffness.setRow(0, { lambda + 2.0 * mu, 0.0, 0.0, lambda });
+  stiffness.setRow(1, { 0.0, mu, mu, 0.0 });
+  stiffness.setRow(2, { 0.0, mu, mu, 0.0 });
+  stiffness.setRow(3, { lambda, 0.0, 0.0, lambda + 2.0 * mu });
 
-  // Try with FixedArray or NumMatrix ?
-  const Real stiffness[4][4] = {
-    { lambda + 2.0 * mu, 0.0, 0.0, lambda },
-    { 0.0, mu, mu, 0.0 },
-    { 0.0, mu, mu, 0.0 },
-    { lambda, 0.0, 0.0, lambda + 2.0 * mu }
-  };
+  if (m_matrix_format == "CSR") {
+    RunQueue queue = subDomain()->acceleratorMng()->queue();
+    const UnstructuredMeshConnectivityView connectivity(mesh());
+    const auto cell_node = connectivity.cellNode();
+    const auto rows_index = m_csr_matrix.rowsIndex();
+    const auto matrix_values = m_csr_matrix.values();
+    const bool apply_body_force = m_apply_body_force;
+    const Real3 body_force = m_body_force;
 
-  ENUMERATE_ (Cell, icell, ownCells()) {
-    Cell cell = *icell;
-    Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
-    ArcaneFemFunctions::DgQuadrature::computeCellQuadrature2D(cell, m_node_coord, quadrature);
-    Real measure = 0.0;
+    auto command = makeCommand(queue);
+    const auto node_coord = Accelerator::viewIn(command, m_node_coord);
+    const auto rhs = Accelerator::viewInOut(command, rhs_values);
+    command << RUNCOMMAND_ENUMERATE(CellLocalId, cell_id, ownCells())
+    {
+      const auto nodes = cell_node.nodeIds(cell_id);
+      const auto dofs = cell_dof.dofIds(cell_id);
 
-    for (const auto& qp : quadrature) {
-      measure += qp.weight;
+      const auto qp = ArcaneFemFunctions::DgQuadrature::computeCellQuadrature2D(nodes, node_coord);
+      if (qp.weight == 0.0)
+        return;
 
       // Apply body force if specified in the options 2D only
-      if (m_apply_body_force) {
-        Real3 relative = qp.point - centroid;
-        Real phi[3] = { 1.0, relative.x, relative.y };
-
+      if (apply_body_force) {
+        const Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(nodes, node_coord);
+        const Real3 relative = qp.point - centroid;
+        const Real phi[3] = { 1.0, relative.x, relative.y };
         for (Int32 i = 0; i < 3; ++i) {
-          rhs_values[cell_dof.dofId(cell, 2 * i)] += m_body_force[0] * phi[i] * qp.weight;
-          rhs_values[cell_dof.dofId(cell, 2 * i + 1)] += m_body_force[1] * phi[i] * qp.weight;
+          rhs[dofs[2 * i]] += body_force.x * phi[i] * qp.weight;
+          rhs[dofs[2 * i + 1]] += body_force.y * phi[i] * qp.weight;
         }
+      }
+
+      // Cell stiffness contribution: (sigma(u), grad(v))_K.
+      // The first CSR block contains this cell's DoFs in local order.
+      // Each cell owns its rows, so no atomic updates are needed.
+      for (Int32 i = 0; i < 4; ++i) {
+        const Int32 block_begin = rows_index[dofs[i + 2]];
+        for (Int32 j = 0; j < 4; ++j)
+          matrix_values[block_begin + j + 2] += qp.weight * stiffness(i, j);
+      }
+    };
+    queue.barrier();
+    return;
+  }
+
+  const auto node_coord = m_node_coord.asArray();
+  ENUMERATE_ (Cell, icell, ownCells()) {
+    Cell cell = *icell;
+    const auto nodes = cell.nodeIds();
+    const auto qp = ArcaneFemFunctions::DgQuadrature::computeCellQuadrature2D(nodes, node_coord);
+    if (qp.weight == 0.0)
+      continue;
+
+    if (m_apply_body_force) {
+      const Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(nodes, node_coord);
+      const Real3 relative = qp.point - centroid;
+      const Real phi[3] = { 1.0, relative.x, relative.y };
+
+      for (Int32 i = 0; i < 3; ++i) {
+        rhs_values[cell_dof.dofId(cell, 2 * i)] += m_body_force.x * phi[i] * qp.weight;
+        rhs_values[cell_dof.dofId(cell, 2 * i + 1)] += m_body_force.y * phi[i] * qp.weight;
       }
     }
 
@@ -311,17 +352,14 @@ _assembleCells()
       DoFLocalId row = cell_dof.dofId(cell, i + 2);
 
       for (Int32 j = 0; j < 4; ++j) {
-        const Real value = measure * stiffness[i][j];
+        const Real value = qp.weight * stiffness(i, j);
 
         if (value == 0.0)
           continue;
 
         const DoFLocalId column = cell_dof.dofId(cell, j + 2);
 
-        if (m_matrix_format == "CSR")
-          m_csr_matrix.matrixAddValue(row, column, value);
-        else
-          m_linear_system.matrixAddValue(row, column, value);
+        m_linear_system.matrixAddValue(row, column, value);
       }
     }
   }
@@ -356,8 +394,8 @@ _assembleInteriorFaces()
       for (Int32 i = 0; i < 6; ++i)
         cell_dofs[s][i] = dofs.dofId(cells[s], i);
 
-    const Real3 centroid0 = ArcaneFemFunctions::MeshOperation::computeCentroid(cells[0], m_node_coord);
-    const Real3 centroid1 = ArcaneFemFunctions::MeshOperation::computeCentroid(cells[1], m_node_coord);
+    const Real3 centroid0 = ArcaneFemFunctions::MeshOperation::computeCentroid(cells[0].nodeIds(), m_node_coord.asArray());
+    const Real3 centroid1 = ArcaneFemFunctions::MeshOperation::computeCentroid(cells[1].nodeIds(), m_node_coord.asArray());
 
     // Both sides use the same normal and jump v_0 - v_1.
     for (const auto& qp : quadrature) {
@@ -448,7 +486,7 @@ _assembleBoundaryFaces()
       if (!cell.isOwn())
         continue;
 
-      const Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
+      const Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell.nodeIds(), m_node_coord.asArray());
       const Real measure = _faceQuadrature(face, quadrature);
       const Real penalty = _facePenalty(measure, cell, Cell());
       const Real3 normal = ArcaneFemFunctions::MeshOperation::computeOutwardUnitNormalPolygonEdge2D(face, cell, m_node_coord);
@@ -529,7 +567,7 @@ _assembleBoundaryFaces()
       if (!cell.isOwn())
         continue;
 
-      const Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
+      const Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell.nodeIds(), m_node_coord.asArray());
 
       _faceQuadrature(face, quadrature);
 
@@ -616,7 +654,7 @@ _updateVariables()
     const Real3 node_position = m_node_coord[node];
 
     for (Cell cell : node.cells()) {
-      const Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
+      const Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell.nodeIds(), m_node_coord.asArray());
       const Real3 relative = node_position - centroid;
 
       displacement.x += solution[cell_dof.dofId(cell, 0)] + solution[cell_dof.dofId(cell, 2)] * relative.x + solution[cell_dof.dofId(cell, 4)] * relative.y;

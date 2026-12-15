@@ -40,13 +40,11 @@ startInit()
   if (m_dimension == 2) {
     m_compute_dg_penalty_length = &ArcaneFemFunctions::MeshOperation::computeDGPenaltyLength2D;
     m_compute_face_normal = &ArcaneFemFunctions::MeshOperation::computeUnitNormalPolygonEdge2D;
-    m_compute_cell_quadrature = &ArcaneFemFunctions::DgQuadrature::computeCellQuadrature2D;
     m_compute_face_quadrature = &ArcaneFemFunctions::DgQuadrature::computeFaceQuadrature2D;
   }
   else if (m_dimension == 3) {
     m_compute_dg_penalty_length = &ArcaneFemFunctions::MeshOperation::computeDGPenaltyLength3D;
     m_compute_face_normal = &ArcaneFemFunctions::MeshOperation::computeUnitNormalPolygon3D;
-    m_compute_cell_quadrature = &ArcaneFemFunctions::DgQuadrature::computeCellQuadrature3D;
     m_compute_face_quadrature = &ArcaneFemFunctions::DgQuadrature::computeFaceQuadrature3D;
   }
 
@@ -297,8 +295,16 @@ _assembleLinearSystem()
   // Volume terms: (∇v, ∇u)_K and (v,f)_K.
   ENUMERATE_ (Cell, icell, ownCells()) {
     Cell cell = *icell;
-    Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
-    m_compute_cell_quadrature(cell, m_node_coord, quadrature);
+    Real3 centroid = ArcaneFemFunctions::MeshOperation::computeCentroid(cell.nodeIds(), m_node_coord.asArray());
+    if (m_dimension == 2) {
+      quadrature.clear();
+      const auto qp = ArcaneFemFunctions::DgQuadrature::computeCellQuadrature2D(cell.nodeIds(), m_node_coord.asArray());
+      if (qp.weight != 0.0)
+        quadrature.add(qp);
+    }
+    else {
+      ArcaneFemFunctions::DgQuadrature::computeCellQuadrature3D(cell, m_node_coord, quadrature);
+    }
     Real measure = 0.0;
 
     for (const QuadraturePoint& qp : quadrature) {
@@ -330,8 +336,8 @@ _assembleLinearSystem()
     if (!own_i && !own_j)
       continue;
 
-    Real3 center_i = ArcaneFemFunctions::MeshOperation::computeCentroid(cell_i, m_node_coord);
-    Real3 center_j = ArcaneFemFunctions::MeshOperation::computeCentroid(cell_j, m_node_coord);
+    Real3 center_i = ArcaneFemFunctions::MeshOperation::computeCentroid(cell_i.nodeIds(), m_node_coord.asArray());
+    Real3 center_j = ArcaneFemFunctions::MeshOperation::computeCentroid(cell_j.nodeIds(), m_node_coord.asArray());
     Real3 normal = m_compute_face_normal(face, m_node_coord);
     Real grad_n[4];
     for (Int32 i = 0; i < m_nb_dof_per_cell; ++i)
@@ -398,7 +404,7 @@ _assembleLinearSystem()
 
         if (!cell.isOwn())
           continue;
-        Real3 center = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
+        Real3 center = ArcaneFemFunctions::MeshOperation::computeCentroid(cell.nodeIds(), m_node_coord.asArray());
         Real3 normal = m_compute_face_normal(face, m_node_coord);
         if (cell == face.frontCell())
           normal = -normal;
@@ -441,7 +447,7 @@ _assembleLinearSystem()
 
         if (!cell.isOwn())
           continue;
-        Real3 center = ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
+        Real3 center = ArcaneFemFunctions::MeshOperation::computeCentroid(cell.nodeIds(), m_node_coord.asArray());
 
         m_compute_face_quadrature(face, m_node_coord, quadrature);
         for (const QuadraturePoint& qp : quadrature) {
@@ -507,7 +513,7 @@ _updateVariables()
 
     ENUMERATE_ (Cell, icell, allCells()) {
       Cell cell = *icell;
-      Real3 centroid =  ArcaneFemFunctions::MeshOperation::computeCentroid(cell, m_node_coord);
+      Real3 centroid =  ArcaneFemFunctions::MeshOperation::computeCentroid(cell.nodeIds(), m_node_coord.asArray());
 
       Real coefficients[4] = {};
       for (Int32 i = 0; i < m_nb_dof_per_cell; ++i)

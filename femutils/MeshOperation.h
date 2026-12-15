@@ -216,23 +216,13 @@ class MeshOperation
    * mean of the vertex coordinates, providing a central point that represents
    * the item's position in space.
    */
-  static inline Real3 computeCentroid(ItemWithNodes item, const VariableNodeReal3& node_coord)
+  template <typename NodeCoordinates>
+  static ARCCORE_HOST_DEVICE Real3 computeCentroid(NodeLocalIdView nodes, const NodeCoordinates& node_coord)
   {
-    Int32 nb_node = item.nbNode();
-    Real3 centroid = { 0., 0., 0. };
-
-    for (Int32 i = 0; i < nb_node; ++i) {
-      Real3 vertex = node_coord[item.nodeId(i)];
-      centroid.x += vertex.x;
-      centroid.y += vertex.y;
-      centroid.z += vertex.z;
-    }
-
-    centroid.x /= nb_node;
-    centroid.y /= nb_node;
-    centroid.z /= nb_node;
-
-    return centroid;
+    Real3 centroid{};
+    for (NodeLocalId node : nodes)
+      centroid += node_coord[node];
+    return centroid / static_cast<Real>(nodes.size());
   }
 
   /*---------------------------------------------------------------------------*/
@@ -279,7 +269,7 @@ class MeshOperation
   static inline Real computeVolumePolyhedron3D(Cell cell, const VariableNodeReal3& node_coord)
   {
     Real volume = 0.0;
-    Real3 center = computeCentroid(cell, node_coord);
+    Real3 center = computeCentroid(cell.nodeIds(), node_coord.asArray());
     for (Face face : cell.faces()) {
       Real3 anchor = node_coord[face.nodeId(0)];
       for (Int32 i = 1; i + 1 < face.nbNode(); ++i) {

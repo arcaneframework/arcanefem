@@ -42,7 +42,7 @@ $u^h = g \quad \forall (x,y)\in\partial\Omega^h_{\text{Dirichlet}}\subset\partia
 
 where $K$ are elements, $F$ faces, $\{\cdot\}$ average, $[\cdot]$ jump, $\alpha$ penalty parameter, $h_F$ face size.
 
-In three dimensions, the cell-local basis is $\{1,x-x_c,y-y_c,z-z_c\}$, giving four unknowns per cell. Polygonal faces are split into triangles about the face centroid. A symmetric three-point rule is used on every triangle, so the quadratic products of P1 traces in the penalty term are integrated exactly. Polyhedral cells are decomposed into tetrahedra and integrated with the five-point degree-three tetrahedron rule.
+In three dimensions, the cell-local basis is $\{1,x-x_c,y-y_c,z-z_c\}$, giving four unknowns per cell. Polygonal faces are split into triangles about the face centroid. A symmetric three-point rule is used on every triangle, so the quadratic products of P1 traces in the penalty term are integrated exactly. Signed tetrahedral contributions give each polyhedral cell's volume and volume centroid. The cell rule uses one point at that centroid and integrates the constant stiffness and linear load integrands exactly.
 
 The SIPG penalty factor can be selected with the `<penalty>` option. Its default value is `10.0`.
 
