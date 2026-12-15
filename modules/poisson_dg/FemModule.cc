@@ -18,6 +18,16 @@
 #include <arcane/accelerator/Scan.h>
 #include <arcane/core/UnstructuredMeshConnectivity.h>
 
+namespace
+{
+constexpr Real3 basis_gradients[4] = {
+  { 0.0, 0.0, 0.0 },
+  { 1.0, 0.0, 0.0 },
+  { 0.0, 1.0, 0.0 },
+  { 0.0, 0.0, 1.0 }
+};
+}
+
 /*---------------------------------------------------------------------------*/
 /**
  * @brief Initializes the FemModulePoisson at the start of the simulation.
@@ -264,32 +274,15 @@ _buildCsrSparsity()
 
 /*---------------------------------------------------------------------------*/
 /**
- * @brief Assembles the FEM linear system (matrix and RHS) for the Poisson 
- * problem using DG formulation.
+ * @brief Assembles the volume contributions to the matrix and RHS.
  */
- /*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
 
 void FemModulePoisson::
-_assembleLinearSystem()
+_assembleCells()
 {
-  info() << "[ArcaneFem-Info] Started module _assembleLinearSystem()";
-  Real elapsedTime = platform::getRealTime();
-
   auto cell_dof = m_dofs_on_cells.cellDoFConnectivityView();
-  VariableDoFReal& rhs_values = m_linear_system.rhsVariable();
-  rhs_values.fill(0.0);
-
-  _buildCsrSparsity();
-
-  auto add_matrix_value = [&](DoFLocalId row, DoFLocalId column, Real value) {
-    if (m_matrix_format == "CSR")
-      m_csr_matrix.matrixAddValue(row, column, value);
-    else
-      m_linear_system.matrixAddValue(row, column, value);
-  };
-
-  const Real3 gradients[4] = { { 0.0, 0.0, 0.0 }, { 1.0, 0.0, 0.0 },
-                               { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 } };
+  auto& rhs_values = m_linear_system.rhsVariable();
   UniqueArray<QuadraturePoint> quadrature;
 
   // Volume terms: (∇v, ∇u)_K and (v,f)_K.
@@ -317,13 +310,25 @@ _assembleLinearSystem()
 
     for (Int32 i = 0; i < m_nb_dof_per_cell; ++i) {
       for (Int32 j = 0; j < m_nb_dof_per_cell; ++j) {
-        Real stiff = math::dot(gradients[i], gradients[j]) * measure;
-        add_matrix_value(cell_dof.dofId(cell, i), cell_dof.dofId(cell, j), stiff);
+        Real stiff = math::dot(basis_gradients[i], basis_gradients[j]) * measure;
+        _addMatrixValue(cell_dof.dofId(cell, i), cell_dof.dofId(cell, j), stiff);
       }
     }
   }
+}
 
-  // Interior-face SIPG terms.
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief Assembles the interior-face SIPG terms.
+ */
+/*---------------------------------------------------------------------------*/
+
+void FemModulePoisson::
+_assembleInteriorFaces()
+{
+  auto cell_dof = m_dofs_on_cells.cellDoFConnectivityView();
+  UniqueArray<QuadraturePoint> quadrature;
+
   ENUMERATE_ (Face, iface, allFaces()) {
     Face face = *iface;
     if (face.nbCell() != 2)
@@ -341,7 +346,7 @@ _assembleLinearSystem()
     Real3 normal = m_compute_face_normal(face, m_node_coord);
     Real grad_n[4];
     for (Int32 i = 0; i < m_nb_dof_per_cell; ++i)
-      grad_n[i] = math::dot(gradients[i], normal);
+      grad_n[i] = math::dot(basis_gradients[i], normal);
 
     Real h_i = m_compute_dg_penalty_length(cell_i, face, m_node_coord);
     Real h_j = m_compute_dg_penalty_length(cell_j, face, m_node_coord);
@@ -366,18 +371,18 @@ _assembleLinearSystem()
           // - <{∇v·n}, [[u]]> = - <0.5(∇v_i·n + ∇v_j·n), u_i - u_j>
           // + <σ[[v]], [[u]]> = <σ(v_i - v_j), u_i - u_j>
           if (own_i) {
-            add_matrix_value(row_i, column_i, weight * (
+            _addMatrixValue(row_i, column_i, weight * (
               -0.5 * phi_i[i] * grad_n[j] - 0.5 * grad_n[i] * phi_i[j]
               + sigma * phi_i[i] * phi_i[j]));
-            add_matrix_value(row_i, column_j, weight * (
+            _addMatrixValue(row_i, column_j, weight * (
               -0.5 * phi_i[i] * grad_n[j] + 0.5 * grad_n[i] * phi_j[j]
               - sigma * phi_i[i] * phi_j[j]));
           }
           if (own_j) {
-            add_matrix_value(row_j, column_i, weight * (
+            _addMatrixValue(row_j, column_i, weight * (
               0.5 * phi_j[i] * grad_n[j] - 0.5 * grad_n[i] * phi_i[j]
               - sigma * phi_j[i] * phi_i[j]));
-            add_matrix_value(row_j, column_j, weight * (
+            _addMatrixValue(row_j, column_j, weight * (
               0.5 * phi_j[i] * grad_n[j] + 0.5 * grad_n[i] * phi_j[j]
               + sigma * phi_j[i] * phi_j[j]));
           }
@@ -385,80 +390,126 @@ _assembleLinearSystem()
       }
     }
   }
+}
 
-  BC::IArcaneFemBC* bc = options()->boundaryConditions();
-  if (bc) { // Only process if BCs are defined
-    // Loop over Dirichlet BCs and apply them as penalty terms in SIPG
-    for (BC::IDirichletBoundaryCondition* bs : bc->dirichletBoundaryConditions()) {
-      FaceGroup face_group = bs->getSurface();
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief Assembles Dirichlet and Neumann boundary contributions.
+ */
+/*---------------------------------------------------------------------------*/
 
-      // Retrieve the Dirichlet value and convert to Real
-      const StringConstArrayView value = bs->getValue();
-      Real g = 0.0;
-      if (builtInGetValue(g,value[0]))
-          ARCANE_FATAL("Can not convert '{0}' to real",value[0]);
+void FemModulePoisson::
+_assembleBoundaryFaces()
+{
+  auto* bc = options()->boundaryConditions();
+  if (!bc)
+    return;
 
-      ENUMERATE_ (Face, iface, face_group) {
-        Face face = *iface;
-        Cell cell = face.boundaryCell();
+  auto cell_dof = m_dofs_on_cells.cellDoFConnectivityView();
+  auto& rhs_values = m_linear_system.rhsVariable();
+  UniqueArray<QuadraturePoint> quadrature;
 
-        if (!cell.isOwn())
-          continue;
-        Real3 center = ArcaneFemFunctions::MeshOperation::computeCentroid(cell.nodeIds(), m_node_coord.asArray());
-        Real3 normal = m_compute_face_normal(face, m_node_coord);
-        if (cell == face.frontCell())
-          normal = -normal;
-        Real grad_n[4];
-        for (Int32 i = 0; i < m_nb_dof_per_cell; ++i)
-          grad_n[i] = math::dot(gradients[i], normal);
+  // Loop over Dirichlet BCs and apply them as penalty terms in SIPG
+  for (BC::IDirichletBoundaryCondition* bs : bc->dirichletBoundaryConditions()) {
+    FaceGroup face_group = bs->getSurface();
 
-        Real h = m_compute_dg_penalty_length(cell, face, m_node_coord);
-        Real sigma = m_penalty / h;
+    // Retrieve the Dirichlet value and convert to Real
+    const StringConstArrayView value = bs->getValue();
+    Real g = 0.0;
+    if (builtInGetValue(g, value[0]))
+      ARCANE_FATAL("Can not convert '{0}' to real", value[0]);
 
-        m_compute_face_quadrature(face, m_node_coord, quadrature);
-        for (const QuadraturePoint& qp : quadrature) {
-          Real3 relative = qp.point - center;
-          Real phi[4] = { 1.0, relative.x, relative.y, relative.z };
-          for (Int32 i = 0; i < m_nb_dof_per_cell; ++i) {
-            DoFLocalId row = cell_dof.dofId(cell, i);
-            for (Int32 j = 0; j < m_nb_dof_per_cell; ++j) {
-              DoFLocalId column = cell_dof.dofId(cell, j);
-              add_matrix_value(row, column, qp.weight * (
-                -phi[i] * grad_n[j] - grad_n[i] * phi[j] + sigma * phi[i] * phi[j]));
-            }
-            rhs_values[row] += qp.weight * (-grad_n[i] * g + sigma * phi[i] * g);
+    ENUMERATE_ (Face, iface, face_group) {
+      Face face = *iface;
+      Cell cell = face.boundaryCell();
+
+      if (!cell.isOwn())
+        continue;
+      Real3 center = ArcaneFemFunctions::MeshOperation::computeCentroid(cell.nodeIds(), m_node_coord.asArray());
+      Real3 normal = m_compute_face_normal(face, m_node_coord);
+      if (cell == face.frontCell())
+        normal = -normal;
+      Real grad_n[4];
+      for (Int32 i = 0; i < m_nb_dof_per_cell; ++i)
+        grad_n[i] = math::dot(basis_gradients[i], normal);
+
+      Real h = m_compute_dg_penalty_length(cell, face, m_node_coord);
+      Real sigma = m_penalty / h;
+
+      m_compute_face_quadrature(face, m_node_coord, quadrature);
+      for (const QuadraturePoint& qp : quadrature) {
+        Real3 relative = qp.point - center;
+        Real phi[4] = { 1.0, relative.x, relative.y, relative.z };
+        for (Int32 i = 0; i < m_nb_dof_per_cell; ++i) {
+          DoFLocalId row = cell_dof.dofId(cell, i);
+          for (Int32 j = 0; j < m_nb_dof_per_cell; ++j) {
+            DoFLocalId column = cell_dof.dofId(cell, j);
+            _addMatrixValue(row, column, qp.weight * (
+              -phi[i] * grad_n[j] - grad_n[i] * phi[j] + sigma * phi[i] * phi[j]));
           }
-        }
-      }
-    }
-
-    for (BC::INeumannBoundaryCondition* bs : bc->neumannBoundaryConditions()) {
-      FaceGroup face_group = bs->getSurface();
-
-      // Retrieve the Dirichlet value and convert to Real
-      const StringConstArrayView value = bs->getValue();
-      Real g = 0.0;
-      if (builtInGetValue(g,value[0]))
-          ARCANE_FATAL("Can not convert '{0}' to real",value[0]);
-
-      ENUMERATE_ (Face, iface, face_group) {
-        Face face = *iface;
-        Cell cell = face.boundaryCell();
-
-        if (!cell.isOwn())
-          continue;
-        Real3 center = ArcaneFemFunctions::MeshOperation::computeCentroid(cell.nodeIds(), m_node_coord.asArray());
-
-        m_compute_face_quadrature(face, m_node_coord, quadrature);
-        for (const QuadraturePoint& qp : quadrature) {
-          Real3 relative = qp.point - center;
-          Real phi[4] = { 1.0, relative.x, relative.y, relative.z };
-          for (Int32 i = 0; i < m_nb_dof_per_cell; ++i)
-            rhs_values[cell_dof.dofId(cell, i)] += phi[i] * g * qp.weight;
+          rhs_values[row] += qp.weight * (-grad_n[i] * g + sigma * phi[i] * g);
         }
       }
     }
   }
+
+  for (BC::INeumannBoundaryCondition* bs : bc->neumannBoundaryConditions()) {
+    FaceGroup face_group = bs->getSurface();
+
+    // Retrieve the Neumann value and convert to Real
+    const StringConstArrayView value = bs->getValue();
+    Real g = 0.0;
+    if (builtInGetValue(g, value[0]))
+      ARCANE_FATAL("Can not convert '{0}' to real", value[0]);
+
+    ENUMERATE_ (Face, iface, face_group) {
+      Face face = *iface;
+      Cell cell = face.boundaryCell();
+
+      if (!cell.isOwn())
+        continue;
+      Real3 center = ArcaneFemFunctions::MeshOperation::computeCentroid(cell.nodeIds(), m_node_coord.asArray());
+
+      m_compute_face_quadrature(face, m_node_coord, quadrature);
+      for (const QuadraturePoint& qp : quadrature) {
+        Real3 relative = qp.point - center;
+        Real phi[4] = { 1.0, relative.x, relative.y, relative.z };
+        for (Int32 i = 0; i < m_nb_dof_per_cell; ++i)
+          rhs_values[cell_dof.dofId(cell, i)] += phi[i] * g * qp.weight;
+      }
+    }
+  }
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void FemModulePoisson::
+_addMatrixValue(DoFLocalId row, DoFLocalId column, Real value)
+{
+  if (m_matrix_format == "CSR")
+    m_csr_matrix.matrixAddValue(row, column, value);
+  else
+    m_linear_system.matrixAddValue(row, column, value);
+}
+
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief Assembles the DG Poisson linear system.
+ */
+/*---------------------------------------------------------------------------*/
+
+void FemModulePoisson::
+_assembleLinearSystem()
+{
+  info() << "[ArcaneFem-Info] Started module _assembleLinearSystem()";
+  Real elapsedTime = platform::getRealTime();
+
+  m_linear_system.rhsVariable().fill(0.0);
+  _buildCsrSparsity();
+  _assembleCells();
+  _assembleInteriorFaces();
+  _assembleBoundaryFaces();
 
   if (m_matrix_format == "CSR") {
     RunQueue* queue = subDomain()->acceleratorMng()->defaultQueue();

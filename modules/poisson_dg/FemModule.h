@@ -118,6 +118,10 @@ class FemModulePoisson
   void _getMaterialParameters();
   void _solve();
   void _assembleLinearSystem();
+  void _assembleCells();
+  void _assembleInteriorFaces();
+  void _assembleBoundaryFaces();
+  void _addMatrixValue(DoFLocalId row, DoFLocalId column, Real value);
   void _updateVariables();
   void _validateResults();
 
