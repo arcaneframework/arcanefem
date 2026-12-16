@@ -107,7 +107,7 @@ RealMatrix<8, 8> FemModuleElasticity::_computeElementMatrixQuad4(Cell cell)
 
 /*---------------------------------------------------------------------------*/
 /**
- * @brief Computes the element matrix for a quadrilateral element (HEXA8, ℙ1 FE).
+ * @brief Computes the element matrix for an eight-node hexahedral element (HEXA8).
  *
  * Theory:
  *
@@ -187,39 +187,18 @@ Real integration_weight, Real lambda, Real mu)
 
 RealMatrix<24, 24> FemModuleElasticity::_computeElementMatrixHexa8(Cell cell)
 {
-  // Gauss points and weights for 2x2x2 quadrature
-  constexpr Real gp[2] = { -M_SQRT1_3, M_SQRT1_3 }; // [-1/sqrt(3), 1/sqrt(3)]
-  constexpr Real w = 1.0;
+  // The weights of the 2x2x2 Gauss quadrature are all one.
+  constexpr Real gauss_points[2] = { -M_SQRT1_3, M_SQRT1_3 };
+  RealMatrix<24, 24> element_matrix;
 
-  // Initialize the element matrix
-  RealMatrix<24, 24> ae;
-  ae.fill(0.0);
-
-  // Loop over Gauss points
-  for (Int8 ixi = 0; ixi < 2; ++ixi) {
-    for (Int8 ieta = 0; ieta < 2; ++ieta) {
-      for (Int8 izeta = 0; izeta < 2; ++izeta) {
-        // Get the coordinates of the Gauss point in natural coordinates (ξ,η,ζ)
-        const Real xi = gp[ixi];
-        const Real eta = gp[ieta];
-        const Real zeta = gp[izeta];
-
-        // Get shape function gradients w.r.t (x,y,z) and determinant of Jacobian
-        const auto gp_info = ArcaneFemFunctions::FeOperation3D::computeGradientsAndJacobianHexa8(
-        cell, m_node_coord, xi, eta, zeta);
-        const RealVector<8>& dxU = gp_info.dN_dx;
-        const RealVector<8>& dyU = gp_info.dN_dy;
-        const RealVector<8>& dzU = gp_info.dN_dz;
-        const Real detJ = gp_info.det_j;
-
-        // Integration weight
-        const Real integration_weight = detJ * w * w * w;
-
-        // Add contribution from this Gauss point
-        ae += computeElementMatrixHexa8Base(dxU, dyU, dzU, integration_weight, lambda, mu);
+  for (Real xi : gauss_points) {
+    for (Real eta : gauss_points) {
+      for (Real zeta : gauss_points) {
+        const auto gp_info = ArcaneFemFunctions::FeOperation3D::computeGradientsAndJacobianHexa8(cell, m_node_coord, xi, eta, zeta);
+        element_matrix += computeElementMatrixHexa8Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.dN_dz, gp_info.det_j, lambda, mu);
       }
     }
   }
 
-  return ae;
+  return element_matrix;
 }
