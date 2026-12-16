@@ -669,6 +669,106 @@ applyNeumannToRhsQuad9(BC::INeumannBoundaryCondition* bs, const FemDoFsOnNodes& 
 /*---------------------------------------------------------------------------*/
 /*---------------------------------------------------------------------------*/
 /**
+ * @brief Read traction values
+ */
+
+bool readTraction(BC::ITractionBoundaryCondition* bs, Int32 dimension, Real3& traction)
+{
+  const auto values = bs->getValue();
+  bool has_traction = false;
+  for (Int32 component = 0; component < dimension && component < values.size(); ++component) {
+    if (values[component] != "NULL") {
+      traction[component] = std::stod(values[component].localstr());
+      has_traction = true;
+    }
+  }
+  return has_traction;
+}
+
+void BoundaryConditions2D::
+applyTractionToRhsTria3(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
+                       const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                       IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(bs);
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
+  Real3 traction;
+  if (!readTraction(bs, 2, traction))
+    return;
+
+  const FaceGroup group = bs->getSurface();
+  const UnstructuredMeshConnectivityView connectivity_view(mesh);
+  const auto face_node = connectivity_view.faceNode();
+  const NodeInfoListView nodes_info(mesh->nodeFamily());
+  const auto node_dof = dofs_on_nodes.nodeDoFConnectivityView();
+  auto command = makeCommand(queue);
+  auto in_node_coord = viewIn(command, node_coord);
+  auto inout_rhs = viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(FaceLocalId, face_lid, group)
+  {
+    const Real3 p0 = in_node_coord[face_node.nodeId(face_lid, 0)];
+    const Real3 p1 = in_node_coord[face_node.nodeId(face_lid, 1)];
+    // Both linear edge shape functions integrate to half the edge length.
+    const Real weight = (p1 - p0).normL2() / 2.0;
+    for (NodeLocalId node : face_node.nodes(face_lid)) {
+      if (nodes_info.isOwn(node)) {
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 0)], traction.x * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 1)], traction.y * weight);
+      }
+    }
+  };
+}
+
+void BoundaryConditions2D::
+applyTractionToRhsQuad4(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
+                       const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                       IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(bs);
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
+  Real3 traction;
+  if (!readTraction(bs, 2, traction))
+    return;
+
+  const FaceGroup group = bs->getSurface();
+  const UnstructuredMeshConnectivityView connectivity_view(mesh);
+  const auto face_node = connectivity_view.faceNode();
+  const NodeInfoListView nodes_info(mesh->nodeFamily());
+  const auto node_dof = dofs_on_nodes.nodeDoFConnectivityView();
+  auto command = makeCommand(queue);
+  auto in_node_coord = viewIn(command, node_coord);
+  auto inout_rhs = viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(FaceLocalId, face_lid, group)
+  {
+    const Real3 p0 = in_node_coord[face_node.nodeId(face_lid, 0)];
+    const Real3 p1 = in_node_coord[face_node.nodeId(face_lid, 1)];
+    const Real edge_jacobian = (p1 - p0).normL2() / 2.0;
+    // Integrate the linear edge shape functions with two unit-weight Gauss points.
+    constexpr Real gauss_points[2] = { -0.57735026918962576451, 0.57735026918962576451 };
+    RealVector<2> nodal_weights;
+    for (Real xi : gauss_points)
+      nodal_weights += ShapeFunctions::computeShapeFunctionsLine2(xi) * edge_jacobian;
+
+    for (Int32 i = 0; i < 2; ++i) {
+      const NodeLocalId node = face_node.nodeId(face_lid, i);
+      if (nodes_info.isOwn(node)) {
+        const Real weight = nodal_weights(i);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 0)], traction.x * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 1)], traction.y * weight);
+      }
+    }
+  };
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+/**
  * @brief Applies Neumann conditions to the right-hand side (RHS) values.
  *
  * This method updates the RHS values of the finite element method equations
@@ -1319,6 +1419,103 @@ applyNeumannToRhsHexa8(BC::INeumannBoundaryCondition* bs, const FemDoFsOnNodes& 
       }
     };
   }
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void BoundaryConditions3D::
+applyTractionToRhsTetra4(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
+                        const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                        IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(bs);
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
+  Real3 traction;
+  if (!readTraction(bs, 3, traction))
+    return;
+
+  const FaceGroup group = bs->getSurface();
+  const UnstructuredMeshConnectivityView connectivity_view(mesh);
+  const auto face_node = connectivity_view.faceNode();
+  const NodeInfoListView nodes_info(mesh->nodeFamily());
+  const auto node_dof = dofs_on_nodes.nodeDoFConnectivityView();
+  auto command = makeCommand(queue);
+  auto in_node_coord = viewIn(command, node_coord);
+  auto inout_rhs = viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(FaceLocalId, face_lid, group)
+  {
+    // Each linear triangle shape function integrates to one third of the face area.
+    const Real weight = MeshOperation::computeAreaTria(face_lid, face_node, in_node_coord) / 3.0;
+    for (NodeLocalId node : face_node.nodes(face_lid)) {
+      if (nodes_info.isOwn(node)) {
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 0)], traction.x * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 1)], traction.y * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 2)], traction.z * weight);
+      }
+    }
+  };
+}
+
+void BoundaryConditions3D::
+applyTractionToRhsHexa8(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
+                       const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                       IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(bs);
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
+  Real3 traction;
+  if (!readTraction(bs, 3, traction))
+    return;
+
+  const FaceGroup group = bs->getSurface();
+  const UnstructuredMeshConnectivityView connectivity_view(mesh);
+  const auto face_node = connectivity_view.faceNode();
+  const NodeInfoListView nodes_info(mesh->nodeFamily());
+  const auto node_dof = dofs_on_nodes.nodeDoFConnectivityView();
+  auto command = makeCommand(queue);
+  auto in_node_coord = viewIn(command, node_coord);
+  auto inout_rhs = viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(FaceLocalId, face_lid, group)
+  {
+    // The weights of the 2x2 Gauss quadrature are all one.
+    constexpr Real gauss_points[2] = { -0.57735026918962576451, 0.57735026918962576451 };
+    const Real3 coords[4] = { in_node_coord[face_node.nodeId(face_lid, 0)],
+                              in_node_coord[face_node.nodeId(face_lid, 1)],
+                              in_node_coord[face_node.nodeId(face_lid, 2)],
+                              in_node_coord[face_node.nodeId(face_lid, 3)] };
+    RealVector<4> nodal_weights;
+    for (Real xi : gauss_points) {
+      for (Real eta : gauss_points) {
+        const auto shape_values = ShapeFunctions::computeShapeFunctionsQuad4(xi, eta);
+        const auto gradients = ShapeFunctions::computeReferenceGradientsQuad4(xi, eta);
+        Real3 tangent_xi;
+        Real3 tangent_eta;
+        for (Int32 i = 0; i < 4; ++i) {
+          tangent_xi += gradients.dN_dxi[i] * coords[i];
+          tangent_eta += gradients.dN_deta[i] * coords[i];
+        }
+        const Real surface_jacobian = math::cross(tangent_xi, tangent_eta).normL2();
+        nodal_weights += shape_values * surface_jacobian;
+      }
+    }
+
+    for (Int32 i = 0; i < 4; ++i) {
+      const NodeLocalId node = face_node.nodeId(face_lid, i);
+      if (nodes_info.isOwn(node)) {
+        const Real weight = nodal_weights(i);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 0)], traction.x * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 1)], traction.y * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 2)], traction.z * weight);
+      }
+    }
+  };
 }
 
 /*---------------------------------------------------------------------------*/
