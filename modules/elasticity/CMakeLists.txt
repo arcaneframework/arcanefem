@@ -233,6 +233,14 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
     -A,//fem/linear-system/atol=1e-9
     -A,//fem/linear-system/rtol=0)
 
+  arcanefem_add_full_test(NAME Dirichlet_quad_bsr_petsc-direct
+    COMMAND ./Elasticity
+    ARGS
+      -A,//fem/solution-comparison-file=check/bar.2D.Dirichlet.bodyForce.quad.txt
+      -A,//fem/matrix-format=BSR
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/bar.2D.Dirichlet.bodyForce.quad.arc)
+
   arcanefem_add_full_test(NAME 3D_Dirichlet_bodyforce_traction_petsc-direct_bsr
     COMMAND ./Elasticity
     ARGS
@@ -399,6 +407,14 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
     -A,//fem/linear-system/solver=gmres
     -A,//fem/linear-system/atol=1e-9
     -A,//fem/linear-system/rtol=0)
+
+  arcanefem_add_full_test(NAME Dirichlet_quad_bsr_hypre
+    COMMAND ./Elasticity
+    ARGS
+      -A,//fem/solution-comparison-file=check/bar.2D.Dirichlet.bodyForce.quad.txt
+      -A,//fem/matrix-format=BSR
+      ${SOLVER_HYPRE_CG}
+      inputs/bar.2D.Dirichlet.bodyForce.quad.arc)
 
   arcanefem_add_seq_test(NAME hypre_amg_near_null_space
     COMMAND ./Elasticity
