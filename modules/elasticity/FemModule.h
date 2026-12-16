@@ -79,7 +79,6 @@ class FemModuleElasticity
 
   void _doStationarySolve();
   void _assembleBilinearOperator();
-  void _assembleDirichletsGpu();
 
  private:
 

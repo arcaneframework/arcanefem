@@ -113,10 +113,7 @@ void FemModuleElasticity::_initBsr()
   info() << "[ArcaneFem-Info] Started module  _initBsr()";
   Real elapsedTime = platform::getRealTime();
 
-  bool use_csr_in_linearsystem =
-  options()->linearSystem.serviceName() == "HypreLinearSystem" ||
-  options()->linearSystem.serviceName() == "AlienLinearSystem" ||
-  options()->linearSystem.serviceName() == "PetscLinearSystem";
+  const bool use_csr_in_linearsystem = m_linear_system.hasSetCSRValues();
 
   if (m_matrix_format == "BSR")
     m_bsr_format.initialize(defaultMesh(), m_dof_per_node, use_csr_in_linearsystem, 0);
