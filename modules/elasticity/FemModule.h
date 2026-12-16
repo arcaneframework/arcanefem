@@ -91,7 +91,6 @@ class FemModuleElasticity
   Real mu;
   Real lambda;
 
-  Real3 f;
   Real3 t;
 
   Int8 m_dof_per_node;

@@ -31,133 +31,46 @@
 inline void FemModuleElasticity::
 _applyBodyForce(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof)
 {
-
-  // get bodyforce vector
-  bool applyBodyForce = false;
-  const UniqueArray<String> f_string = options()->f();
-  info() << "[ArcaneFem-Info] Applying Bodyforce " << f_string;
-  for (Int32 i = 0; i < f_string.size(); ++i) {
-    f[i] = 0.0;
-    if (f_string[i] != "NULL") {
-      applyBodyForce = true;
-      f[i] = std::stod(f_string[i].localstr());
+  const auto values = options()->f();
+  info() << "[ArcaneFem-Info] Applying Bodyforce " << values;
+  const Int32 dimension = mesh()->dimension();
+  Real3 body_force;
+  bool has_body_force = false;
+  for (Int32 component = 0; component < dimension; ++component) {
+    if (component >= values.size())
+      break;
+    if (values[component] != "NULL") {
+      body_force[component] = std::stod(values[component].localstr());
+      has_body_force = true;
     }
   }
-
-  // no bodyforce to apply hence return
-  if (!applyBodyForce)
+  if (!has_body_force)
     return;
 
-  // apply bodyforce based on dimension and mesh type
-  if (mesh()->dimension() == 2) {
-    if (m_is_quad4_mesh) {
-      ENUMERATE_ (Cell, icell, allCells()) {
-        Cell cell = *icell;
-
-        constexpr Real gp[2] = { -M_SQRT1_3, M_SQRT1_3 }; //(ξ,η)
-        constexpr Real weights[2] = { 1.0, 1.0 };
-
-        for (Int32 ixi = 0; ixi < 2; ++ixi) {
-          for (Int32 ieta = 0; ieta < 2; ++ieta) {
-
-            // set the coordinates of the Gauss point
-            Real xi = gp[ixi]; // Get the ξ coordinate of the Gauss point
-            Real eta = gp[ieta]; // Get the η coordinate of the Gauss point
-
-            // set the weight of the Gauss point
-            Real weight = weights[ixi] * weights[ieta];
-
-            // get shape functions 𝐍 for Quad4: 𝐍(ξ,η) = [𝑁₁  𝑁₂  𝑁₃  𝑁₄]
-            RealVector<4> N = Arcane::FemUtils::ShapeFunctions::computeShapeFunctionsQuad4(xi, eta);
-
-            // get determinant of Jacobian
-            const auto gp_info = ArcaneFemFunctions::FeOperation2D::computeGradientsAndJacobianQuad4(cell, m_node_coord, xi, eta);
-            const Real detJ = gp_info.det_j;
-
-            // compute integration weight
-            Real integration_weight = weight * detJ;
-
-            // Assemble RHS
-            for (Int32 i = 0; i < 4; ++i) {
-              Node node = cell.node(i);
-              if (node.isOwn()) {
-                rhs_values[node_dof.dofId(node, 0)] += N[i] * f[0] * integration_weight;
-                rhs_values[node_dof.dofId(node, 1)] += N[i] * f[1] * integration_weight;
-              }
-            }
-          }
-        }
-      }
+  auto* queue = acceleratorMng()->defaultQueue();
+  if (queue->isAcceleratorPolicy()) {
+    if (dimension == 2) {
+      if (m_is_quad4_mesh)
+        FemUtils::Gpu::BoundaryConditions2D::applyBodyForceToRhsQuad4(body_force, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+      else
+        FemUtils::Gpu::BoundaryConditions2D::applyBodyForceToRhsTria3(body_force, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
     }
-    else {
-      ENUMERATE_ (Cell, icell, allCells()) {
-        Cell cell = *icell;
-        Real area = ArcaneFemFunctions::MeshOperation::computeAreaTria3(cell, m_node_coord);
-        for (Node node : cell.nodes()) {
-          if (node.isOwn()) {
-            rhs_values[node_dof.dofId(node, 0)] += f[0] * area / 3;
-            rhs_values[node_dof.dofId(node, 1)] += f[1] * area / 3;
-          }
-        }
-      }
-    }
+    else if (m_is_hexa8_mesh)
+      FemUtils::Gpu::BoundaryConditions3D::applyBodyForceToRhsHexa8(body_force, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+    else
+      FemUtils::Gpu::BoundaryConditions3D::applyBodyForceToRhsTetra4(body_force, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+    queue->barrier();
+    return;
   }
-  if (mesh()->dimension() == 3) {
-    if (m_is_hexa8_mesh) {
-      ENUMERATE_ (Cell, icell, allCells()) {
-        Cell cell = *icell;
 
-        constexpr Real gp[2] = { -M_SQRT1_3, M_SQRT1_3 }; // [-1/sqrt(3), 1/sqrt(3)]
-        constexpr Real weights[2] = { 1.0, 1.0 };
-
-        for (Int32 ixi = 0; ixi < 2; ++ixi) {
-          for (Int32 ieta = 0; ieta < 2; ++ieta) {
-            for (Int32 izeta = 0; izeta < 2; ++izeta) {
-
-              // set the coordinates of the Gauss point
-              Real xi = gp[ixi];
-              Real eta = gp[ieta];
-              Real zeta = gp[izeta];
-
-              // set the weight of the Gauss point
-              Real weight = weights[ixi] * weights[ieta] * weights[izeta];
-
-              // Get shape functions for Hexa8: 𝐍(ξ,η,ζ) = [𝑁₁  𝑁₂  𝑁₃  𝑁₄  𝑁₅  𝑁₆  𝑁₇  𝑁₈]
-              RealVector<8> N = Arcane::FemUtils::ShapeFunctions::computeShapeFunctionsHexa8(xi, eta, zeta);
-
-              // get determinant of Jacobian
-              const auto gp_info = ArcaneFemFunctions::FeOperation3D::computeGradientsAndJacobianHexa8(cell, m_node_coord, xi, eta, zeta);
-              const Real detJ = gp_info.det_j;
-
-              // compute integration weight
-              Real integration_weight = detJ * weight;
-
-              // Assemble RHS
-              for (Int32 i = 0; i < 8; ++i) {
-                Node node = cell.node(i);
-                if (node.isOwn()) {
-                  rhs_values[node_dof.dofId(node, 0)] += N[i] * f[0] * integration_weight;
-                  rhs_values[node_dof.dofId(node, 1)] += N[i] * f[1] * integration_weight;
-                  rhs_values[node_dof.dofId(node, 2)] += N[i] * f[2] * integration_weight;
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-    else {
-      ENUMERATE_ (Cell, icell, allCells()) {
-        Cell cell = *icell;
-        Real volume = ArcaneFemFunctions::MeshOperation::computeVolumeTetra4(cell, m_node_coord);
-        for (Node node : cell.nodes()) {
-          if (node.isOwn()) {
-            rhs_values[node_dof.dofId(node, 0)] += f[0] * volume / 4;
-            rhs_values[node_dof.dofId(node, 1)] += f[1] * volume / 4;
-            rhs_values[node_dof.dofId(node, 2)] += f[2] * volume / 4;
-          }
-        }
-      }
-    }
+  if (dimension == 2) {
+    if (m_is_quad4_mesh)
+      ArcaneFemFunctions::BoundaryConditions2D::applyBodyForceToRhsQuad4(body_force, mesh(), node_dof, m_node_coord, rhs_values);
+    else
+      ArcaneFemFunctions::BoundaryConditions2D::applyBodyForceToRhsTria3(body_force, mesh(), node_dof, m_node_coord, rhs_values);
   }
+  else if (m_is_hexa8_mesh)
+    ArcaneFemFunctions::BoundaryConditions3D::applyBodyForceToRhsHexa8(body_force, mesh(), node_dof, m_node_coord, rhs_values);
+  else
+    ArcaneFemFunctions::BoundaryConditions3D::applyBodyForceToRhsTetra4(body_force, mesh(), node_dof, m_node_coord, rhs_values);
 }
