@@ -15,6 +15,55 @@
 
 /*---------------------------------------------------------------------------*/
 /*---------------------------------------------------------------------------*/
+void ArcaneFemFunctions::BoundaryConditions2D::
+applyBodyForceToRhsTria3(Real3 body_force, IMesh* mesh, const IndexedNodeDoFConnectivityView& node_dof,
+                         const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values)
+{
+  ENUMERATE_ (Cell, icell, mesh->allCells()) {
+    const Cell cell = *icell;
+    const Real weight = ArcaneFemFunctions::MeshOperation::computeAreaTria3(cell, node_coord) / 3.0;
+    for (Node node : cell.nodes()) {
+      if (node.isOwn()) {
+        rhs_values[node_dof.dofId(node, 0)] += body_force.x * weight;
+        rhs_values[node_dof.dofId(node, 1)] += body_force.y * weight;
+      }
+    }
+  }
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void ArcaneFemFunctions::BoundaryConditions2D::
+applyBodyForceToRhsQuad4(Real3 body_force, IMesh* mesh, const IndexedNodeDoFConnectivityView& node_dof,
+                         const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values)
+{
+  ENUMERATE_ (Cell, icell, mesh->allCells()) {
+    const Cell cell = *icell;
+    // Integrate ∫ Nᵢ dΩ with 2x2 unit-weight Gauss quadrature.
+    constexpr Real gauss_points[2] = { -0.57735026918962576451, 0.57735026918962576451 };
+    RealVector<4> nodal_weights;
+    for (Real xi : gauss_points) {
+      for (Real eta : gauss_points) {
+        const auto shape_values = Arcane::FemUtils::ShapeFunctions::computeShapeFunctionsQuad4(xi, eta);
+        const auto gp_info = ArcaneFemFunctions::FeOperation2D::computeGradientsAndJacobianQuad4(cell, node_coord, xi, eta);
+        nodal_weights += shape_values * gp_info.det_j;
+      }
+    }
+    for (Int32 i = 0; i < 4; ++i) {
+      const Node node = cell.node(i);
+      if (node.isOwn()) {
+        const Real weight = nodal_weights(i);
+        rhs_values[node_dof.dofId(node, 0)] += body_force.x * weight;
+        rhs_values[node_dof.dofId(node, 1)] += body_force.y * weight;
+      }
+    }
+  }
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
 /**
  * @brief Applies a constant source term to the RHS vector.
  *

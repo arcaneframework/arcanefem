@@ -901,6 +901,14 @@ class BoundaryConditions2D
 {
  public:
 
+  static void applyBodyForceToRhsTria3(Real3 body_force, const FemDoFsOnNodes& dofs_on_nodes,
+                                      const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                      IMesh* mesh, Accelerator::RunQueue* queue);
+
+  static void applyBodyForceToRhsQuad4(Real3 body_force, const FemDoFsOnNodes& dofs_on_nodes,
+                                      const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                      IMesh* mesh, Accelerator::RunQueue* queue);
+
   /*---------------------------------------------------------------------------*/
   /**
    * @brief Applies a constant source term to the RHS vector.
@@ -966,6 +974,14 @@ class BoundaryConditions2D
 class BoundaryConditions3D
 {
  public:
+
+  static void applyBodyForceToRhsTetra4(Real3 body_force, const FemDoFsOnNodes& dofs_on_nodes,
+                                       const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                       IMesh* mesh, Accelerator::RunQueue* queue);
+
+  static void applyBodyForceToRhsHexa8(Real3 body_force, const FemDoFsOnNodes& dofs_on_nodes,
+                                      const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                      IMesh* mesh, Accelerator::RunQueue* queue);
 
   /*---------------------------------------------------------------------------*/
   /**

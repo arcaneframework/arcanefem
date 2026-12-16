@@ -15,6 +15,59 @@
 
 /*---------------------------------------------------------------------------*/
 /*---------------------------------------------------------------------------*/
+void ArcaneFemFunctions::BoundaryConditions3D::
+applyBodyForceToRhsTetra4(Real3 body_force, IMesh* mesh, const IndexedNodeDoFConnectivityView& node_dof,
+                          const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values)
+{
+  ENUMERATE_ (Cell, icell, mesh->allCells()) {
+    const Cell cell = *icell;
+    const Real weight = ArcaneFemFunctions::MeshOperation::computeVolumeTetra4(cell, node_coord) / 4.0;
+    for (Node node : cell.nodes()) {
+      if (node.isOwn()) {
+        rhs_values[node_dof.dofId(node, 0)] += body_force.x * weight;
+        rhs_values[node_dof.dofId(node, 1)] += body_force.y * weight;
+        rhs_values[node_dof.dofId(node, 2)] += body_force.z * weight;
+      }
+    }
+  }
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void ArcaneFemFunctions::BoundaryConditions3D::
+applyBodyForceToRhsHexa8(Real3 body_force, IMesh* mesh, const IndexedNodeDoFConnectivityView& node_dof,
+                         const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values)
+{
+  ENUMERATE_ (Cell, icell, mesh->allCells()) {
+    const Cell cell = *icell;
+    // Integrate ∫ Nᵢ dΩ with 2x2x2 unit-weight Gauss quadrature.
+    constexpr Real gauss_points[2] = { -0.57735026918962576451, 0.57735026918962576451 };
+    RealVector<8> nodal_weights;
+    for (Real xi : gauss_points) {
+      for (Real eta : gauss_points) {
+        for (Real zeta : gauss_points) {
+          const auto shape_values = Arcane::FemUtils::ShapeFunctions::computeShapeFunctionsHexa8(xi, eta, zeta);
+          const auto gp_info = ArcaneFemFunctions::FeOperation3D::computeGradientsAndJacobianHexa8(cell, node_coord, xi, eta, zeta);
+          nodal_weights += shape_values * gp_info.det_j;
+        }
+      }
+    }
+    for (Int32 i = 0; i < 8; ++i) {
+      const Node node = cell.node(i);
+      if (node.isOwn()) {
+        const Real weight = nodal_weights(i);
+        rhs_values[node_dof.dofId(node, 0)] += body_force.x * weight;
+        rhs_values[node_dof.dofId(node, 1)] += body_force.y * weight;
+        rhs_values[node_dof.dofId(node, 2)] += body_force.z * weight;
+      }
+    }
+  }
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
 /**
  * @brief Applies a constant source term to the RHS vector.
  *
