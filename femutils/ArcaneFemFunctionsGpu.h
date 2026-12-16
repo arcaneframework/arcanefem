@@ -369,10 +369,10 @@ computeGradientYTria3(CellLocalId cell_lid,
  * This structure holds the derivatives of shape functions with respect to
  * physical coordinates (𝑥, 𝑦) and the determinant of the Jacobian.
 /*---------------------------------------------------------------------------*/
-template <Int32 n> struct QuadGaussPointInfo
+template <Int32 N> struct QuadGaussPointInfo
 {
-  RealVector<n> dN_dx; // Derivatives of shape functions in 𝑥 {∂𝑁₁/∂𝑥  ∂𝑁₂/∂𝑥  ∂𝑁₃/∂𝑥  ... ∂𝑁ₙ/∂𝑥}
-  RealVector<n> dN_dy; // Derivatives of shape functions in 𝑦 {∂𝑁₁/∂𝑦  ∂𝑁₂/∂𝑦  ∂𝑁₃/∂𝑦  ... ∂𝑁ₙ/∂𝑦}
+  RealVector<N> dN_dx; // Derivatives of shape functions in 𝑥 {∂𝑁₁/∂𝑥  ∂𝑁₂/∂𝑥  ∂𝑁₃/∂𝑥  ... ∂𝑁ₙ/∂𝑥}
+  RealVector<N> dN_dy; // Derivatives of shape functions in 𝑦 {∂𝑁₁/∂𝑦  ∂𝑁₂/∂𝑦  ∂𝑁₃/∂𝑦  ... ∂𝑁ₙ/∂𝑦}
   Real det_j; // Determinant of the Jacobian matrix at the Gauss point.
 };
 
@@ -458,6 +458,15 @@ computeGradientsAndJacobianQuad9Gpu(CellLocalId cell_lid,
                                     Real xi, Real eta)
 {
   const auto reference_gradients = Arcane::FemUtils::ShapeFunctions::computeReferenceGradientsQuad9(xi, eta);
+  return _computeQuadGradientsAndJacobian<9>(cell_lid, cn_cv, in_node_coord, reference_gradients);
+}
+
+ARCCORE_HOST_DEVICE inline QuadGaussPointInfo<9>
+computeGradientsAndJacobianQuad9Gpu(CellLocalId cell_lid,
+                                    const IndexedCellNodeConnectivityView& cn_cv,
+                                    const Accelerator::VariableNodeReal3InView& in_node_coord,
+                                    const Arcane::FemUtils::ShapeFunctions::ReferenceGradients2D<9>& reference_gradients)
+{
   return _computeQuadGradientsAndJacobian<9>(cell_lid, cn_cv, in_node_coord, reference_gradients);
 }
 
@@ -636,7 +645,7 @@ template <Int32 N> ARCCORE_HOST_DEVICE inline HexaGaussPointInfo<N>
 _computeHexaGradientsAndJacobian(CellLocalId cell_lid,
                                  const IndexedCellNodeConnectivityView& cn_cv,
                                  const Accelerator::VariableNodeReal3InView& in_node_coord,
-                                  const Arcane::FemUtils::ShapeFunctions::ReferenceGradients3D<N>& reference_gradients)
+                                 const Arcane::FemUtils::ShapeFunctions::ReferenceGradients3D<N>& reference_gradients)
 {
   Real3x3 J;
   for (Int8 a = 0; a < N; ++a) {
