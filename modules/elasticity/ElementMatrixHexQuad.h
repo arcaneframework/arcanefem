@@ -89,6 +89,52 @@ computeElementMatrixQuad4Gpu(CellLocalId cell_lid, const IndexedCellNodeConnecti
   return element_matrix;
 }
 
+ARCCORE_HOST_DEVICE RealMatrix<2, 8>
+computeElementVectorQuad4Gpu(CellLocalId cell_lid, const IndexedCellNodeConnectivityView& cn_cv,
+                            const Accelerator::VariableNodeReal3InView& in_node_coord,
+                            Real lambda, Real mu, Int32 row_node)
+{
+  // The weights of the 2x2 Gauss quadrature are all one.
+  constexpr Real gauss_points[2] = { -M_SQRT1_3, M_SQRT1_3 };
+  const Int32 row_x = 2 * row_node;
+  const Int32 row_y = row_x + 1;
+  RealMatrix<2, 8> element_rows;
+
+  for (Real xi : gauss_points) {
+    for (Real eta : gauss_points) {
+      const auto gp_info = Arcane::FemUtils::Gpu::FeOperation2D::computeGradientsAndJacobianQuad4Gpu(cell_lid, cn_cv, in_node_coord, xi, eta);
+      const auto& dxu = gp_info.dN_dx;
+      const auto& dyu = gp_info.dN_dy;
+      const Real integration_weight = gp_info.det_j;
+
+      // Displacement gradient vectors in nodal order [u₁ₓ, u₁ᵧ, ..., u₄ₓ, u₄ᵧ].
+      const RealVector<8> dxUx = { { dxu(0), 0., dxu(1), 0., dxu(2), 0., dxu(3), 0. } };
+      const RealVector<8> dyUx = { { dyu(0), 0., dyu(1), 0., dyu(2), 0., dyu(3), 0. } };
+      const RealVector<8> dxUy = { { 0., dxu(0), 0., dxu(1), 0., dxu(2), 0., dxu(3) } };
+      const RealVector<8> dyUy = { { 0., dyu(0), 0., dyu(1), 0., dyu(2), 0., dyu(3) } };
+
+      // (λ+2μ)(∂𝑣𝑥/∂𝑥 ∂𝑢𝑥/∂𝑥 + ∂𝑣𝑦/∂𝑦 ∂𝑢𝑦/∂𝑦)
+      const RealVector<8> normal_strain_energy_x = (lambda + 2 * mu) * (dxUx(row_x) * dxUx + dyUy(row_x) * dyUy) * integration_weight;
+      const RealVector<8> normal_strain_energy_y = (lambda + 2 * mu) * (dxUx(row_y) * dxUx + dyUy(row_y) * dyUy) * integration_weight;
+
+      // λ(∂𝑣𝑥/∂𝑥 ∂𝑢𝑦/∂𝑦 + ∂𝑣𝑦/∂𝑦 ∂𝑢𝑥/∂𝑥)
+      const RealVector<8> compressibility_effect_x = lambda * (dxUx(row_x) * dyUy + dyUy(row_x) * dxUx) * integration_weight;
+      const RealVector<8> compressibility_effect_y = lambda * (dxUx(row_y) * dyUy + dyUy(row_y) * dxUx) * integration_weight;
+
+      // μ(∂𝑣𝑥/∂𝑦 + ∂𝑣𝑦/∂𝑥)(∂𝑢𝑥/∂𝑦 + ∂𝑢𝑦/∂𝑥)
+      const RealVector<8> shear_gradient = dyUx + dxUy;
+      const RealVector<8> shear_energy_x = mu * (shear_gradient(row_x) * shear_gradient) * integration_weight;
+      const RealVector<8> shear_energy_y = mu * (shear_gradient(row_y) * shear_gradient) * integration_weight;
+
+      const RealVector<8> result_x = normal_strain_energy_x + compressibility_effect_x + shear_energy_x;
+      const RealVector<8> result_y = normal_strain_energy_y + compressibility_effect_y + shear_energy_y;
+      element_rows += RealMatrix<2, 8>(result_x, result_y);
+    }
+  }
+
+  return element_rows;
+}
+
 RealMatrix<8, 8> FemModuleElasticity::_computeElementMatrixQuad4(Cell cell)
 {
   // The weights of the 2x2 Gauss quadrature are all one.
