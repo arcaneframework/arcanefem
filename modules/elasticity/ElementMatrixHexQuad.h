@@ -70,38 +70,39 @@ const RealVector<4>& dxu, const RealVector<4>& dyu, Real integration_weight, Rea
   return (normal_strain_energy + compressibility_effect + shear_energy);
 }
 
-RealMatrix<8, 8> FemModuleElasticity::_computeElementMatrixQuad4(Cell cell)
+ARCCORE_HOST_DEVICE RealMatrix<8, 8>
+computeElementMatrixQuad4Gpu(CellLocalId cell_lid, const IndexedCellNodeConnectivityView& cn_cv,
+                            const Accelerator::VariableNodeReal3InView& in_node_coord,
+                            Real lambda, Real mu)
 {
-  // Gauss points and weights for 2x2 quadrature
-  constexpr Real gp[2] = { -M_SQRT1_3, M_SQRT1_3 }; // [-1/sqrt(3) , 1/sqrt(3)]
-  constexpr Real w = 1.0;
+  // The weights of the 2x2 Gauss quadrature are all one.
+  constexpr Real gauss_points[2] = { -M_SQRT1_3, M_SQRT1_3 };
+  RealMatrix<8, 8> element_matrix;
 
-  // Initialize the element matrix
-  RealMatrix<8, 8> ae;
-  ae.fill(0.0);
-
-  // Loop over Gauss points
-  for (Int8 ixi = 0; ixi < 2; ++ixi) {
-    for (Int8 ieta = 0; ieta < 2; ++ieta) {
-      // Get the coordinates of the Gauss point in natural coordinates (ξ,η)
-      const Real xi = gp[ixi];
-      const Real eta = gp[ieta];
-
-      // Get shape function gradients w.r.t (𝑥,𝑦) and determinant of Jacobian
-      const auto gp_info = ArcaneFemFunctions::FeOperation2D::computeGradientsAndJacobianQuad4(cell, m_node_coord, xi, eta);
-      const RealVector<4>& dxU = gp_info.dN_dx;
-      const RealVector<4>& dyU = gp_info.dN_dy;
-      const Real detJ = gp_info.det_j;
-
-      // Integration weight
-      const Real integration_weight = detJ * w * w;
-
-      // Add contribution from this Gauss point
-      ae += computeElementMatrixQuad4Base(dxU, dyU, integration_weight, lambda, mu);
+  for (Real xi : gauss_points) {
+    for (Real eta : gauss_points) {
+      const auto gp_info = Arcane::FemUtils::Gpu::FeOperation2D::computeGradientsAndJacobianQuad4Gpu(cell_lid, cn_cv, in_node_coord, xi, eta);
+      element_matrix += computeElementMatrixQuad4Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.det_j, lambda, mu);
     }
   }
 
-  return ae;
+  return element_matrix;
+}
+
+RealMatrix<8, 8> FemModuleElasticity::_computeElementMatrixQuad4(Cell cell)
+{
+  // The weights of the 2x2 Gauss quadrature are all one.
+  constexpr Real gauss_points[2] = { -M_SQRT1_3, M_SQRT1_3 };
+  RealMatrix<8, 8> element_matrix;
+
+  for (Real xi : gauss_points) {
+    for (Real eta : gauss_points) {
+      const auto gp_info = ArcaneFemFunctions::FeOperation2D::computeGradientsAndJacobianQuad4(cell, m_node_coord, xi, eta);
+      element_matrix += computeElementMatrixQuad4Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.det_j, lambda, mu);
+    }
+  }
+
+  return element_matrix;
 }
 
 /*---------------------------------------------------------------------------*/
