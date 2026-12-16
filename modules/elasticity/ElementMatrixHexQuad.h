@@ -185,6 +185,27 @@ Real integration_weight, Real lambda, Real mu)
   return (normal_strain_energy + compressibility_effect + shear_energy);
 }
 
+ARCCORE_HOST_DEVICE RealMatrix<24, 24>
+computeElementMatrixHexa8Gpu(CellLocalId cell_lid, const IndexedCellNodeConnectivityView& cn_cv,
+                            const Accelerator::VariableNodeReal3InView& in_node_coord,
+                            Real lambda, Real mu)
+{
+  // The weights of the 2x2x2 Gauss quadrature are all one.
+  constexpr Real gauss_points[2] = { -M_SQRT1_3, M_SQRT1_3 };
+  RealMatrix<24, 24> element_matrix;
+
+  for (Real xi : gauss_points) {
+    for (Real eta : gauss_points) {
+      for (Real zeta : gauss_points) {
+        const auto gp_info = Arcane::FemUtils::Gpu::FeOperation3D::computeGradientsAndJacobianHexa8Gpu(cell_lid, cn_cv, in_node_coord, xi, eta, zeta);
+        element_matrix += computeElementMatrixHexa8Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.dN_dz, gp_info.det_j, lambda, mu);
+      }
+    }
+  }
+
+  return element_matrix;
+}
+
 RealMatrix<24, 24> FemModuleElasticity::_computeElementMatrixHexa8(Cell cell)
 {
   // The weights of the 2x2x2 Gauss quadrature are all one.
