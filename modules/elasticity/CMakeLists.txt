@@ -268,6 +268,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
   arcanefem_add_full_test(NAME 3D_Dirichlet_bodyforce_traction_petsc-direct_bsr
     COMMAND ./Elasticity
     ARGS
+      -A,//fem/solution-comparison-file=check/bar.3D.Dirichlet.traction.bodyForce.txt
       -A,//fem/matrix-format=BSR
       ${SOLVER_PETSC_DIRECT_CG}
       inputs/bar.3D.Dirichlet.traction.bodyForce.arc)
@@ -275,6 +276,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
   arcanefem_add_full_test(NAME 3D_Dirichlet_bodyforce_traction_petsc-direct_af-bsr
     COMMAND ./Elasticity
     ARGS
+      -A,//fem/solution-comparison-file=check/bar.3D.Dirichlet.traction.bodyForce.txt
       -A,//fem/matrix-format=AF-BSR
       ${SOLVER_PETSC_DIRECT_CG}
       inputs/bar.3D.Dirichlet.traction.bodyForce.arc)
@@ -472,6 +474,22 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       ${SOLVER_HYPRE_CG}
       inputs/3D.dirichlet.bodyforce.hexa.arc)
 
+  arcanefem_add_full_test(NAME 3D_Dirichlet_traction_bodyforce_hexa_bsr_hypre
+    COMMAND ./Elasticity
+    ARGS
+      -A,//fem/solution-comparison-file=check/3D.dirichlet.traction.bodyforce.hexa.txt
+      -A,//fem/matrix-format=BSR
+      ${SOLVER_HYPRE_CG}
+      inputs/3D.dirichlet.traction.bodyforce.hexa.arc)
+
+  arcanefem_add_full_test(NAME 3D_Dirichlet_traction_bodyforce_hexa_af-bsr_hypre
+    COMMAND ./Elasticity
+    ARGS
+      -A,//fem/solution-comparison-file=check/3D.dirichlet.traction.bodyforce.hexa.txt
+      -A,//fem/matrix-format=AF-BSR
+      ${SOLVER_HYPRE_CG}
+      inputs/3D.dirichlet.traction.bodyforce.hexa.arc)
+
   arcanefem_add_full_test(NAME 3D_Dirichlet_bodyforce_hexa_af-bsr_hypre
     COMMAND ./Elasticity
     ARGS
@@ -513,6 +531,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
   arcanefem_add_full_test(NAME 3D_Dirichlet_bodyforce_traction_hypre_bsr
     COMMAND ./Elasticity
     ARGS
+      -A,//fem/solution-comparison-file=check/bar.3D.Dirichlet.traction.bodyForce.txt
       -A,//fem/matrix-format=BSR
       ${SOLVER_HYPRE_CG}
       inputs/bar.3D.Dirichlet.traction.bodyForce.arc)
@@ -520,6 +539,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
   arcanefem_add_full_test(NAME 3D_Dirichlet_bodyforce_traction_hypre_af-bsr
     COMMAND ./Elasticity
     ARGS
+      -A,//fem/solution-comparison-file=check/bar.3D.Dirichlet.traction.bodyForce.txt
       -A,//fem/matrix-format=AF-BSR
       ${SOLVER_HYPRE_CG}
       inputs/bar.3D.Dirichlet.traction.bodyForce.arc)
@@ -602,6 +622,22 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       -A,//fem/matrix-format=BSR
       ${SOLVER_HYPRE_CG}
       inputs/bar.2D.Dirichlet.traction.arc)
+
+  arcanefem_add_full_test(NAME Dirichlet_traction_bodyforce_quad_bsr_hypre
+    COMMAND ./Elasticity
+    ARGS
+      -A,//fem/solution-comparison-file=check/bar.2D.traction.bodyforce.quad.txt
+      -A,//fem/matrix-format=BSR
+      ${SOLVER_HYPRE_CG}
+      inputs/bar.2D.traction.bodyforce.quad.arc)
+
+  arcanefem_add_full_test(NAME Dirichlet_traction_bodyforce_quad_af-bsr_hypre
+    COMMAND ./Elasticity
+    ARGS
+      -A,//fem/solution-comparison-file=check/bar.2D.traction.bodyforce.quad.txt
+      -A,//fem/matrix-format=AF-BSR
+      ${SOLVER_HYPRE_CG}
+      inputs/bar.2D.traction.bodyforce.quad.arc)
 
   arcanefem_add_full_test(NAME Dirichlet_traction_bodyforce_af-bsr_hypre
     COMMAND ./Elasticity

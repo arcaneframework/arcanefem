@@ -24,7 +24,7 @@
   <fem>
     <E>21.0e5</E>
     <nu>0.28</nu>
-    <f>-1.0</f>
+    <f>-1.0e4</f>
     <boundary-conditions>
       <dirichlet>
         <surface>surfaceleft</surface>
@@ -32,7 +32,7 @@
       </dirichlet>
       <traction>
         <surface>surfaceright</surface>
-        <value>NULL 1.0 NULL</value>
+        <value>NULL 1.0e4 NULL</value>
       </traction>
     </boundary-conditions>
     <linear-system name="HypreLinearSystem">
