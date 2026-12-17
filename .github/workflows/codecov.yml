@@ -89,7 +89,7 @@ jobs:
           ctest \
             --test-dir ${{ env.BUILD_DIR }} \
             --output-junit ${{ env.CT_RESULT_DIR }}/results.xml \
-            ${{ case(needs.check-runner.outputs.runner_tag == 'ubuntu-latest', '-j4', '-j32 --test-load 192') }} \
+            ${{ case(needs.check-runner.outputs.runner_tag == 'ubuntu-latest', '-j4', '-j24 --test-load 192') }} \
             -E '${{ env.EXCLUDED_TESTS }}' \
             ${{ env.CT_OPTS }}
 
