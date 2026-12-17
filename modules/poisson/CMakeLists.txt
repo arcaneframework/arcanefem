@@ -101,6 +101,14 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       -A,//meshes/mesh/filename=meshes/circle_cut.quad9.msh
       -A,//fem/solution-comparison-file=check/poisson_test_ref_circle_2D_quad9.txt
       inputs/circle.2D.quad.arc)
+  arcanefem_add_seq_test(NAME 2D_quad9_precompute_af_bsr
+    COMMAND ./Poisson
+    ARGS
+      -A,//meshes/mesh/filename=meshes/circle_cut.quad9.msh
+      -A,//fem/solution-comparison-file=check/poisson_test_ref_circle_2D_quad9.txt
+      -A,//fem/matrix-format=AF-BSR
+      -A,//fem/use-precompute-af-bsr=true
+      inputs/circle.2D.quad.arc)
   arcanefem_add_seq_test(NAME 2D_neumann_quad8
     COMMAND ./Poisson
     ARGS

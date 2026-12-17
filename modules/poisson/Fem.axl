@@ -52,6 +52,10 @@
       <description>Built-in manufactured solution case: sine, poly, or empty to disable.</description>
     </simple>
 
+    <simple name="use-precompute-af-bsr" type="bool" default="false">
+      <description>Boolean to enable pre-computation of gradients and shape functions (Only available for Quad9 at the moment)</description>
+    </simple>
+
     <!-- Linear system service instance -->
     <service-instance name="linear-system" type="Arcane::FemUtils::IDoFLinearSystemFactory" default="AlephLinearSystem" />
 

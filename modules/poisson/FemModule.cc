@@ -11,6 +11,8 @@
 /*---------------------------------------------------------------------------*/
 /*---------------------------------------------------------------------------*/
 
+#include <arcane/utils/IProfilingService.h>
+
 #include "FemModule.h"
 #include "ElementMatrix.h"
 #include "ElementMatrixHexQuad.h"
@@ -112,8 +114,15 @@ compute()
     m_bsr_format.computeSparsity();
   }
 
+  IProfilingService* ps = platform::getProfilingService();
+  if (ps) {
+    if (ps->isRunning())
+      ps->stopProfiling();
+    ps->startProfiling();
+  }
   _doStationarySolve();
-
+  if (ps)
+    ps->stopProfiling();
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "compute", elapsedTime);
 }
@@ -303,7 +312,15 @@ _assembleBilinearOperator()
 {
   info() << "[ArcaneFem-Info] Started module _assembleBilinearOperator()";
   Real elapsedTime = platform::getRealTime();
-
+  IProfilingService* ps = platform::getProfilingService();
+  if (ps) {
+    if (ps->isRunning())
+      ps->stopProfiling();
+    ps->startProfiling();
+  }
+  bool use_fast_quad9 = options()->usePrecomputeAfBsr();
+  if (use_fast_quad9 && m_is_quad9_mesh)
+    info() << "Using PreCompute valeurs for AF_BSR for Quad9";
   if (m_matrix_format == "BSR") {
     UnstructuredMeshConnectivityView m_connectivity_view(mesh());
     auto cn_cv = m_connectivity_view.cellNode();
@@ -311,22 +328,22 @@ _assembleBilinearOperator()
     auto command = makeCommand(queue);
     auto in_node_coord = ax::viewIn(command, m_node_coord);
 
-    if (mesh()->dimension() == 2){
+    if (mesh()->dimension() == 2) {
       if (m_is_quad8_mesh)
         m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return _computeElementMatrixQuad8Gpu(cell_lid, cn_cv, in_node_coord); });
       else if (m_is_quad9_mesh)
         m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return _computeElementMatrixQuad9Gpu(cell_lid, cn_cv, in_node_coord); });
-      else if(m_is_quad4_mesh)
+      else if (m_is_quad4_mesh)
         m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return _computeElementMatrixQuad4Gpu(cell_lid, cn_cv, in_node_coord); });
       else
         m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return _computeElementMatrixTria3Gpu(cell_lid, cn_cv, in_node_coord); });
     }
-    else{
+    else {
       if (m_is_hexa27_mesh)
         m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return _computeElementMatrixHexa27Gpu(cell_lid, cn_cv, in_node_coord); });
       else if (m_is_hexa20_mesh)
         m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return _computeElementMatrixHexa20Gpu(cell_lid, cn_cv, in_node_coord); });
-      else if(m_is_hexa8_mesh)
+      else if (m_is_hexa8_mesh)
         m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return _computeElementMatrixHexa8Gpu(cell_lid, cn_cv, in_node_coord); });
       else
         m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return _computeElementMatrixTetra4Gpu(cell_lid, cn_cv, in_node_coord); });
@@ -338,19 +355,56 @@ _assembleBilinearOperator()
   if (m_matrix_format == "AF-BSR") {
     UnstructuredMeshConnectivityView m_connectivity_view(mesh());
     auto cn_cv = m_connectivity_view.cellNode();
-    auto queue = subDomain()->acceleratorMng()->defaultQueue();
-    auto command = makeCommand(queue);
-    auto in_node_coord = ax::viewIn(command, m_node_coord);
+    auto queue = subDomain()->acceleratorMng()->queue();
+    auto in_node_coord = viewIn(queue, m_node_coord);
 
-    if (mesh()->dimension() == 2)
+    if (mesh()->dimension() == 2) {
       if (m_is_quad8_mesh)
         m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return _computeElementVectorQuad8Gpu(cell_lid, cn_cv, in_node_coord, node_lid); });
-      else if (m_is_quad9_mesh)
+      else if (m_is_quad9_mesh && use_fast_quad9) {
+        // Keep the value of the reference gradients in an array.
+        NumArray<FemUtils::ShapeFunctions::ReferenceGradients2D<9>, MDDim1> reference_gradients(9);
+        for (Int16 ixi = 0; ixi < 3; ++ixi) {
+          for (Int16 ieta = 0; ieta < 3; ++ieta) {
+            constexpr Real gp[3] = { -0.77459666924148337704, 0.0, 0.77459666924148337704 };
+            constexpr Real weight[3] = { 5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0 };
+            const Real xi = gp[ixi];
+            const Real eta = gp[ieta];
+            reference_gradients(3 * ixi + ieta) = Arcane::FemUtils::ShapeFunctions::computeReferenceGradientsQuad9(xi, eta);
+          }
+        }
+        MDSpan<const FemUtils::ShapeFunctions::ReferenceGradients2D<9>, MDDim1> reference_gradients_view = reference_gradients;
+
+        // Create an array to keep the values of _computeElementVectorQuad9GpuV2
+        NumArray<RealMatrix<1, 9>, MDDim2> cell_node_integration;
+        cell_node_integration.resize(mesh()->nbCell(), 9);
+        {
+          auto command = makeCommand(queue);
+          MDSpan<RealMatrix<1, 9>, MDDim2> out_cell_node_integration_view(cell_node_integration);
+          command << RUNCOMMAND_ENUMERATE(Cell, cell_lid, mesh()->allCells())
+          {
+            _computeElementVectorQuad9GpuV2(cell_lid, cn_cv, in_node_coord, reference_gradients_view, out_cell_node_integration_view);
+          };
+        }
+        Real elapsedTime0 = platform::getRealTime() - elapsedTime;
+        ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "lhs-matrix-assembly-pre-compute", elapsedTime0);
+
+        MDSpan<RealMatrix<1, 9>, MDDim2> cell_node_integration_view(cell_node_integration);
+
+        auto f = [=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_index) {
+          return cell_node_integration_view(cell_lid, node_index);
+        };
+
+        m_bsr_format.assembleBilinearAtomicFree(f);
+      }
+      else if (m_is_quad9_mesh) {
         m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return _computeElementVectorQuad9Gpu(cell_lid, cn_cv, in_node_coord, node_lid); });
-      else if(m_is_quad4_mesh)
+      }
+      else if (m_is_quad4_mesh)
         m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return _computeElementVectorQuad4Gpu(cell_lid, cn_cv, in_node_coord, node_lid); });
       else
         m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return _computeElementVectorTria3Gpu(cell_lid, cn_cv, in_node_coord, node_lid); });
+    }
     else if (m_is_hexa27_mesh)
       m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return _computeElementVectorHexa27Gpu(cell_lid, cn_cv, in_node_coord, node_lid); });
     else if (m_is_hexa20_mesh)
@@ -387,8 +441,12 @@ _assembleBilinearOperator()
     }
   }
 
+  if (ps) {
+    ps->stopProfiling();
+    ps->printInfos(true);
+  }
   elapsedTime = platform::getRealTime() - elapsedTime;
-  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(),"lhs-matrix-assembly", elapsedTime);
+  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "lhs-matrix-assembly", elapsedTime);
 }
 
 /*---------------------------------------------------------------------------*/

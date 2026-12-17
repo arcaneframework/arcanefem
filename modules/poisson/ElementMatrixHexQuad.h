@@ -789,7 +789,8 @@ _computeElementMatrixQuad9(Cell cell)
 ARCCORE_HOST_DEVICE RealMatrix<9, 9>
 _computeElementMatrixQuad9Gpu(CellLocalId cell_lid,
                               const IndexedCellNodeConnectivityView& cn_cv,
-                              const ax::VariableNodeReal3InView& in_node_coord)
+                              const ax::VariableNodeReal3InView& in_node_coord
+                             )
 {
 
   // Gauss points and weights for 3x3 quadrature (https://en.wikipedia.org/wiki/Gaussian_quadrature)
@@ -829,9 +830,9 @@ ARCCORE_HOST_DEVICE RealMatrix<1, 9>
 _computeElementVectorQuad9Gpu(CellLocalId cell_lid,
                               const IndexedCellNodeConnectivityView& cn_cv,
                               const ax::VariableNodeReal3InView& in_node_coord,
-                              Int32 node_lid)
+                              Int32 node_index
+                             )
 {
-
   // Gauss points and weights for 3x3 quadrature (https://en.wikipedia.org/wiki/Gaussian_quadrature)
   constexpr Real gp[3] = { -0.77459666924148337704, 0.0, 0.77459666924148337704 };
   constexpr Real weight[3] = { 5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0 };
@@ -840,15 +841,16 @@ _computeElementVectorQuad9Gpu(CellLocalId cell_lid,
   RealVector<9> a_i;
 
   // Loop over Gauss points
-  for (Int8 ixi = 0; ixi < 3; ++ixi) {
-    for (Int8 ieta = 0; ieta < 3; ++ieta) {
+  for (Int16 ixi = 0; ixi < 3; ++ixi) {
+    for (Int16 ieta = 0; ieta < 3; ++ieta) {
 
       // Get the coordinates of the Gauss point in natural coordinates (ξ,η,ζ)
       const Real xi = gp[ixi];
       const Real eta = gp[ieta];
 
       // Get shape function gradients w.r.t (𝑥,𝑦) and determinant of Jacobian
-      const auto gp_info = FemUtils::Gpu::FeOperation2D::computeGradientsAndJacobianQuad9Gpu(cell_lid, cn_cv, in_node_coord, xi, eta);
+      const auto& reference_gradients = Arcane::FemUtils::ShapeFunctions::computeReferenceGradientsQuad9(xi, eta);
+      const FemUtils::Gpu::FeOperation2D::QuadGaussPointInfo<9> gp_info = FemUtils::Gpu::FeOperation2D::computeGradientsAndJacobianQuad9Gpu(cell_lid, cn_cv, in_node_coord, reference_gradients);
       const RealVector<9>& dxU = gp_info.dN_dx;
       const RealVector<9>& dyU = gp_info.dN_dy;
       const Real detJ = gp_info.det_j;
@@ -857,9 +859,61 @@ _computeElementVectorQuad9Gpu(CellLocalId cell_lid,
       const Real integration_weight = detJ * weight[ixi] * weight[ieta];
 
       // Stiffness vector 𝑎(𝑗) += 𝑤 (∂ₓ𝑁ᵢ ∂ₓ𝑁ⱼ + ∂ᵧ𝑁ᵢ ∂ᵧ𝑁ⱼ), with fixed 𝑖 and 𝑎 ∈ ℝ⁹
-      for (Int8 j = 0; j < 9; ++j)
-        a_i[j] += integration_weight * (dxU[node_lid] * dxU[j] + dyU[node_lid] * dyU[j]);
+      for (Int16 j = 0; j < 9; ++j)
+        a_i[j] += integration_weight * (dxU[node_index] * dxU[j] + dyU[node_index] * dyU[j]);
     }
   }
   return a_i;
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+/*!
+ * \brief Compute all the elements vectors for a given cell.
+ *
+ * This is the equivalent of calling _computeElementVectorQuad9Gpu() for all
+ * nodes of the cells. The result is stored in the array out_cell_node_integration.
+ */
+ARCCORE_HOST_DEVICE void
+_computeElementVectorQuad9GpuV2(CellLocalId cell_lid,
+                                const IndexedCellNodeConnectivityView& cn_cv,
+                                const Accelerator::VariableNodeReal3InView& in_node_coord,
+                                MDSpan<const FemUtils::ShapeFunctions::ReferenceGradients2D<9>, MDDim1> reference_gradients_view,
+                                MDSpan<RealMatrix<1, 9>, MDDim2> out_cell_node_integration)
+{
+  // Gauss weights for 3x3 quadrature (https://en.wikipedia.org/wiki/Gaussian_quadrature)
+  constexpr Real weight[3] = { 5.0 / 9.0, 8.0 / 9.0, 5.0 / 9.0 };
+
+  FemUtils::Gpu::FeOperation2D::QuadGaussPointInfo<9> gauss_infos[3][3];
+  for (Int16 ixi = 0; ixi < 3; ++ixi) {
+    for (Int16 ieta = 0; ieta < 3; ++ieta) {
+      const auto& r = reference_gradients_view(3 * ixi + ieta);
+      gauss_infos[ixi][ieta] = FemUtils::Gpu::FeOperation2D::computeGradientsAndJacobianQuad9Gpu(cell_lid, cn_cv, in_node_coord, r);
+    }
+  }
+
+  for (Int32 node_index = 0; node_index < 9; ++node_index) {
+    // Initialize the element vector
+    RealVector<9> a_i;
+
+    // Loop over Gauss points
+    for (Int16 ixi = 0; ixi < 3; ++ixi) {
+      for (Int16 ieta = 0; ieta < 3; ++ieta) {
+
+        const FemUtils::Gpu::FeOperation2D::QuadGaussPointInfo<9>& gp_info = gauss_infos[ixi][ieta];
+        const RealVector<9>& dxU = gp_info.dN_dx;
+        const RealVector<9>& dyU = gp_info.dN_dy;
+        const Real detJ = gp_info.det_j;
+
+        // Integration weight
+        const Real integration_weight = detJ * weight[ixi] * weight[ieta];
+
+        // Stiffness vector 𝑎(𝑗) += 𝑤 (∂ₓ𝑁ᵢ ∂ₓ𝑁ⱼ + ∂ᵧ𝑁ᵢ ∂ᵧ𝑁ⱼ), with fixed 𝑖 and 𝑎 ∈ ℝ⁹
+        for (Int16 j = 0; j < 9; ++j)
+          a_i[j] += integration_weight * (dxU[node_index] * dxU[j] + dyU[node_index] * dyU[j]);
+      }
+    }
+
+    out_cell_node_integration(cell_lid, node_index) = a_i;
+  }
 }
