@@ -113,10 +113,7 @@ void FemModuleElasticity::_initBsr()
   info() << "[ArcaneFem-Info] Started module  _initBsr()";
   Real elapsedTime = platform::getRealTime();
 
-  bool use_csr_in_linearsystem =
-  options()->linearSystem.serviceName() == "HypreLinearSystem" ||
-  options()->linearSystem.serviceName() == "AlienLinearSystem" ||
-  options()->linearSystem.serviceName() == "PetscLinearSystem";
+  const bool use_csr_in_linearsystem = m_linear_system.hasSetCSRValues();
 
   if (m_matrix_format == "BSR")
     m_bsr_format.initialize(defaultMesh(), m_dof_per_node, use_csr_in_linearsystem, 0);
@@ -315,10 +312,18 @@ _assembleBilinearOperator()
     auto mu_copy = mu;
 
     m_bsr_format.computeSparsity();
-    if (mesh()->dimension() == 2)
-      m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixTria3Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy); });
-    if (mesh()->dimension() == 3)
-      m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixTetra4Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy); });
+    if (mesh()->dimension() == 2) {
+      if (m_is_quad4_mesh)
+        m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixQuad4Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy); });
+      else
+        m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixTria3Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy); });
+    }
+    if (mesh()->dimension() == 3) {
+      if (m_is_hexa8_mesh)
+        m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixHexa8Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy); });
+      else
+        m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixTetra4Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy); });
+    }
     m_bsr_format.toLinearSystem(m_linear_system);
   }
   else if (m_matrix_format == "AF-BSR") {
@@ -330,10 +335,18 @@ _assembleBilinearOperator()
     auto mu_copy = mu;
 
     m_bsr_format.computeSparsity();
-    if (mesh()->dimension() == 2)
-      m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorTria3Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy, node_lid); });
-    if (mesh()->dimension() == 3)
-      m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorTetra4Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy, node_lid); });
+    if (mesh()->dimension() == 2) {
+      if (m_is_quad4_mesh)
+        m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorQuad4Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy, node_lid); });
+      else
+        m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorTria3Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy, node_lid); });
+    }
+    if (mesh()->dimension() == 3) {
+      if (m_is_hexa8_mesh)
+        m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorHexa8Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy, node_lid); });
+      else
+        m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorTetra4Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy, node_lid); });
+    }
     m_bsr_format.toLinearSystem(m_linear_system);
   }
   else if (m_matrix_format == "DOK") {

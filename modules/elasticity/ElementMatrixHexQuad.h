@@ -70,43 +70,90 @@ const RealVector<4>& dxu, const RealVector<4>& dyu, Real integration_weight, Rea
   return (normal_strain_energy + compressibility_effect + shear_energy);
 }
 
-RealMatrix<8, 8> FemModuleElasticity::_computeElementMatrixQuad4(Cell cell)
+ARCCORE_HOST_DEVICE RealMatrix<8, 8>
+computeElementMatrixQuad4Gpu(CellLocalId cell_lid, const IndexedCellNodeConnectivityView& cn_cv,
+                            const Accelerator::VariableNodeReal3InView& in_node_coord,
+                            Real lambda, Real mu)
 {
-  // Gauss points and weights for 2x2 quadrature
-  constexpr Real gp[2] = { -M_SQRT1_3, M_SQRT1_3 }; // [-1/sqrt(3) , 1/sqrt(3)]
-  constexpr Real w = 1.0;
+  // The weights of the 2x2 Gauss quadrature are all one.
+  constexpr Real gauss_points[2] = { -M_SQRT1_3, M_SQRT1_3 };
+  RealMatrix<8, 8> element_matrix;
 
-  // Initialize the element matrix
-  RealMatrix<8, 8> ae;
-  ae.fill(0.0);
-
-  // Loop over Gauss points
-  for (Int8 ixi = 0; ixi < 2; ++ixi) {
-    for (Int8 ieta = 0; ieta < 2; ++ieta) {
-      // Get the coordinates of the Gauss point in natural coordinates (ξ,η)
-      const Real xi = gp[ixi];
-      const Real eta = gp[ieta];
-
-      // Get shape function gradients w.r.t (𝑥,𝑦) and determinant of Jacobian
-      const auto gp_info = ArcaneFemFunctions::FeOperation2D::computeGradientsAndJacobianQuad4(cell, m_node_coord, xi, eta);
-      const RealVector<4>& dxU = gp_info.dN_dx;
-      const RealVector<4>& dyU = gp_info.dN_dy;
-      const Real detJ = gp_info.det_j;
-
-      // Integration weight
-      const Real integration_weight = detJ * w * w;
-
-      // Add contribution from this Gauss point
-      ae += computeElementMatrixQuad4Base(dxU, dyU, integration_weight, lambda, mu);
+  for (Real xi : gauss_points) {
+    for (Real eta : gauss_points) {
+      const auto gp_info = Arcane::FemUtils::Gpu::FeOperation2D::computeGradientsAndJacobianQuad4Gpu(cell_lid, cn_cv, in_node_coord, xi, eta);
+      element_matrix += computeElementMatrixQuad4Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.det_j, lambda, mu);
     }
   }
 
-  return ae;
+  return element_matrix;
+}
+
+ARCCORE_HOST_DEVICE RealMatrix<2, 8>
+computeElementVectorQuad4Gpu(CellLocalId cell_lid, const IndexedCellNodeConnectivityView& cn_cv,
+                            const Accelerator::VariableNodeReal3InView& in_node_coord,
+                            Real lambda, Real mu, Int32 row_node)
+{
+  // The weights of the 2x2 Gauss quadrature are all one.
+  constexpr Real gauss_points[2] = { -M_SQRT1_3, M_SQRT1_3 };
+  const Int32 row_x = 2 * row_node;
+  const Int32 row_y = row_x + 1;
+  RealMatrix<2, 8> element_rows;
+
+  for (Real xi : gauss_points) {
+    for (Real eta : gauss_points) {
+      const auto gp_info = Arcane::FemUtils::Gpu::FeOperation2D::computeGradientsAndJacobianQuad4Gpu(cell_lid, cn_cv, in_node_coord, xi, eta);
+      const auto& dxu = gp_info.dN_dx;
+      const auto& dyu = gp_info.dN_dy;
+      const Real integration_weight = gp_info.det_j;
+
+      // Displacement gradient vectors in nodal order [u₁ₓ, u₁ᵧ, ..., u₄ₓ, u₄ᵧ].
+      const RealVector<8> dxUx = { { dxu(0), 0., dxu(1), 0., dxu(2), 0., dxu(3), 0. } };
+      const RealVector<8> dyUx = { { dyu(0), 0., dyu(1), 0., dyu(2), 0., dyu(3), 0. } };
+      const RealVector<8> dxUy = { { 0., dxu(0), 0., dxu(1), 0., dxu(2), 0., dxu(3) } };
+      const RealVector<8> dyUy = { { 0., dyu(0), 0., dyu(1), 0., dyu(2), 0., dyu(3) } };
+
+      // (λ+2μ)(∂𝑣𝑥/∂𝑥 ∂𝑢𝑥/∂𝑥 + ∂𝑣𝑦/∂𝑦 ∂𝑢𝑦/∂𝑦)
+      const RealVector<8> normal_strain_energy_x = (lambda + 2 * mu) * (dxUx(row_x) * dxUx + dyUy(row_x) * dyUy) * integration_weight;
+      const RealVector<8> normal_strain_energy_y = (lambda + 2 * mu) * (dxUx(row_y) * dxUx + dyUy(row_y) * dyUy) * integration_weight;
+
+      // λ(∂𝑣𝑥/∂𝑥 ∂𝑢𝑦/∂𝑦 + ∂𝑣𝑦/∂𝑦 ∂𝑢𝑥/∂𝑥)
+      const RealVector<8> compressibility_effect_x = lambda * (dxUx(row_x) * dyUy + dyUy(row_x) * dxUx) * integration_weight;
+      const RealVector<8> compressibility_effect_y = lambda * (dxUx(row_y) * dyUy + dyUy(row_y) * dxUx) * integration_weight;
+
+      // μ(∂𝑣𝑥/∂𝑦 + ∂𝑣𝑦/∂𝑥)(∂𝑢𝑥/∂𝑦 + ∂𝑢𝑦/∂𝑥)
+      const RealVector<8> shear_gradient = dyUx + dxUy;
+      const RealVector<8> shear_energy_x = mu * (shear_gradient(row_x) * shear_gradient) * integration_weight;
+      const RealVector<8> shear_energy_y = mu * (shear_gradient(row_y) * shear_gradient) * integration_weight;
+
+      const RealVector<8> result_x = normal_strain_energy_x + compressibility_effect_x + shear_energy_x;
+      const RealVector<8> result_y = normal_strain_energy_y + compressibility_effect_y + shear_energy_y;
+      element_rows += RealMatrix<2, 8>(result_x, result_y);
+    }
+  }
+
+  return element_rows;
+}
+
+RealMatrix<8, 8> FemModuleElasticity::_computeElementMatrixQuad4(Cell cell)
+{
+  // The weights of the 2x2 Gauss quadrature are all one.
+  constexpr Real gauss_points[2] = { -M_SQRT1_3, M_SQRT1_3 };
+  RealMatrix<8, 8> element_matrix;
+
+  for (Real xi : gauss_points) {
+    for (Real eta : gauss_points) {
+      const auto gp_info = ArcaneFemFunctions::FeOperation2D::computeGradientsAndJacobianQuad4(cell, m_node_coord, xi, eta);
+      element_matrix += computeElementMatrixQuad4Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.det_j, lambda, mu);
+    }
+  }
+
+  return element_matrix;
 }
 
 /*---------------------------------------------------------------------------*/
 /**
- * @brief Computes the element matrix for a quadrilateral element (HEXA8, ℙ1 FE).
+ * @brief Computes the element matrix for an eight-node hexahedral element (HEXA8).
  *
  * Theory:
  *
@@ -184,41 +231,112 @@ Real integration_weight, Real lambda, Real mu)
   return (normal_strain_energy + compressibility_effect + shear_energy);
 }
 
-RealMatrix<24, 24> FemModuleElasticity::_computeElementMatrixHexa8(Cell cell)
+ARCCORE_HOST_DEVICE RealMatrix<24, 24>
+computeElementMatrixHexa8Gpu(CellLocalId cell_lid, const IndexedCellNodeConnectivityView& cn_cv,
+                            const Accelerator::VariableNodeReal3InView& in_node_coord,
+                            Real lambda, Real mu)
 {
-  // Gauss points and weights for 2x2x2 quadrature
-  constexpr Real gp[2] = { -M_SQRT1_3, M_SQRT1_3 }; // [-1/sqrt(3), 1/sqrt(3)]
-  constexpr Real w = 1.0;
+  // The weights of the 2x2x2 Gauss quadrature are all one.
+  constexpr Real gauss_points[2] = { -M_SQRT1_3, M_SQRT1_3 };
+  RealMatrix<24, 24> element_matrix;
 
-  // Initialize the element matrix
-  RealMatrix<24, 24> ae;
-  ae.fill(0.0);
-
-  // Loop over Gauss points
-  for (Int8 ixi = 0; ixi < 2; ++ixi) {
-    for (Int8 ieta = 0; ieta < 2; ++ieta) {
-      for (Int8 izeta = 0; izeta < 2; ++izeta) {
-        // Get the coordinates of the Gauss point in natural coordinates (ξ,η,ζ)
-        const Real xi = gp[ixi];
-        const Real eta = gp[ieta];
-        const Real zeta = gp[izeta];
-
-        // Get shape function gradients w.r.t (x,y,z) and determinant of Jacobian
-        const auto gp_info = ArcaneFemFunctions::FeOperation3D::computeGradientsAndJacobianHexa8(
-        cell, m_node_coord, xi, eta, zeta);
-        const RealVector<8>& dxU = gp_info.dN_dx;
-        const RealVector<8>& dyU = gp_info.dN_dy;
-        const RealVector<8>& dzU = gp_info.dN_dz;
-        const Real detJ = gp_info.det_j;
-
-        // Integration weight
-        const Real integration_weight = detJ * w * w * w;
-
-        // Add contribution from this Gauss point
-        ae += computeElementMatrixHexa8Base(dxU, dyU, dzU, integration_weight, lambda, mu);
+  for (Real xi : gauss_points) {
+    for (Real eta : gauss_points) {
+      for (Real zeta : gauss_points) {
+        const auto gp_info = Arcane::FemUtils::Gpu::FeOperation3D::computeGradientsAndJacobianHexa8Gpu(cell_lid, cn_cv, in_node_coord, xi, eta, zeta);
+        element_matrix += computeElementMatrixHexa8Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.dN_dz, gp_info.det_j, lambda, mu);
       }
     }
   }
 
-  return ae;
+  return element_matrix;
+}
+
+ARCCORE_HOST_DEVICE RealMatrix<3, 24>
+computeElementVectorHexa8Gpu(CellLocalId cell_lid, const IndexedCellNodeConnectivityView& cn_cv,
+                            const Accelerator::VariableNodeReal3InView& in_node_coord,
+                            Real lambda, Real mu, Int32 row_node)
+{
+  // The weights of the 2x2x2 Gauss quadrature are all one.
+  constexpr Real gauss_points[2] = { -M_SQRT1_3, M_SQRT1_3 };
+  RealMatrix<3, 24> element_rows;
+
+  for (Real xi : gauss_points) {
+    for (Real eta : gauss_points) {
+      for (Real zeta : gauss_points) {
+        const auto gp_info = Arcane::FemUtils::Gpu::FeOperation3D::computeGradientsAndJacobianHexa8Gpu(cell_lid, cn_cv, in_node_coord, xi, eta, zeta);
+        const auto& dxu = gp_info.dN_dx;
+        const auto& dyu = gp_info.dN_dy;
+        const auto& dzu = gp_info.dN_dz;
+        const Real integration_weight = gp_info.det_j;
+
+        // Test function derivatives at the row node.
+        const Real dx = dxu(row_node);
+        const Real dy = dyu(row_node);
+        const Real dz = dzu(row_node);
+
+        // Trial displacement gradient vectors in nodal order [u₁𝑥, u₁𝑦, u₁𝑧, ..., u₈𝑥, u₈𝑦, u₈𝑧].
+        RealVector<24> dxUx, dyUx, dzUx;
+        RealVector<24> dxUy, dyUy, dzUy;
+        RealVector<24> dxUz, dyUz, dzUz;
+        for (Int32 node = 0; node < 8; ++node) {
+          const Int32 col_x = 3 * node;
+          const Int32 col_y = col_x + 1;
+          const Int32 col_z = col_x + 2;
+          dxUx(col_x) = dxu(node);
+          dyUx(col_x) = dyu(node);
+          dzUx(col_x) = dzu(node);
+          dxUy(col_y) = dxu(node);
+          dyUy(col_y) = dyu(node);
+          dzUy(col_y) = dzu(node);
+          dxUz(col_z) = dxu(node);
+          dyUz(col_z) = dyu(node);
+          dzUz(col_z) = dzu(node);
+        }
+
+        // (λ+2μ)(∂𝑣𝑥/∂𝑥 ∂𝑢𝑥/∂𝑥 + ∂𝑣𝑦/∂𝑦 ∂𝑢𝑦/∂𝑦 + ∂𝑣𝑧/∂𝑧 ∂𝑢𝑧/∂𝑧)
+        const RealVector<24> normal_strain_energy_x = ((lambda + 2 * mu) * dx) * dxUx;
+        const RealVector<24> normal_strain_energy_y = ((lambda + 2 * mu) * dy) * dyUy;
+        const RealVector<24> normal_strain_energy_z = ((lambda + 2 * mu) * dz) * dzUz;
+
+        // λ[∂𝑣𝑥/∂𝑥 (∂𝑢𝑦/∂𝑦 + ∂𝑢𝑧/∂𝑧) + ∂𝑣𝑦/∂𝑦 (∂𝑢𝑥/∂𝑥 + ∂𝑢𝑧/∂𝑧) + ∂𝑣𝑧/∂𝑧 (∂𝑢𝑥/∂𝑥 + ∂𝑢𝑦/∂𝑦)]
+        const RealVector<24> compressibility_effect_x = (lambda * dx) * (dyUy + dzUz);
+        const RealVector<24> compressibility_effect_y = (lambda * dy) * (dxUx + dzUz);
+        const RealVector<24> compressibility_effect_z = (lambda * dz) * (dxUx + dyUy);
+
+        // μ[(∂𝑣𝑥/∂𝑦 + ∂𝑣𝑦/∂𝑥)(∂𝑢𝑥/∂𝑦 + ∂𝑢𝑦/∂𝑥) + (∂𝑣𝑥/∂𝑧 + ∂𝑣𝑧/∂𝑥)(∂𝑢𝑥/∂𝑧 + ∂𝑢𝑧/∂𝑥) + (∂𝑣𝑦/∂𝑧 + ∂𝑣𝑧/∂𝑦)(∂𝑢𝑦/∂𝑧 + ∂𝑢𝑧/∂𝑦)]
+        const RealVector<24> shear_gradient_xy = dyUx + dxUy;
+        const RealVector<24> shear_gradient_xz = dzUx + dxUz;
+        const RealVector<24> shear_gradient_yz = dzUy + dyUz;
+        const RealVector<24> shear_energy_x = mu * (dy * shear_gradient_xy + dz * shear_gradient_xz);
+        const RealVector<24> shear_energy_y = mu * (dx * shear_gradient_xy + dz * shear_gradient_yz);
+        const RealVector<24> shear_energy_z = mu * (dx * shear_gradient_xz + dy * shear_gradient_yz);
+
+        const RealVector<24> result_x = (normal_strain_energy_x + compressibility_effect_x + shear_energy_x) * integration_weight;
+        const RealVector<24> result_y = (normal_strain_energy_y + compressibility_effect_y + shear_energy_y) * integration_weight;
+        const RealVector<24> result_z = (normal_strain_energy_z + compressibility_effect_z + shear_energy_z) * integration_weight;
+        element_rows += RealMatrix<3, 24>(result_x, result_y, result_z);
+      }
+    }
+  }
+
+  return element_rows;
+}
+
+RealMatrix<24, 24> FemModuleElasticity::_computeElementMatrixHexa8(Cell cell)
+{
+  // The weights of the 2x2x2 Gauss quadrature are all one.
+  constexpr Real gauss_points[2] = { -M_SQRT1_3, M_SQRT1_3 };
+  RealMatrix<24, 24> element_matrix;
+
+  for (Real xi : gauss_points) {
+    for (Real eta : gauss_points) {
+      for (Real zeta : gauss_points) {
+        const auto gp_info = ArcaneFemFunctions::FeOperation3D::computeGradientsAndJacobianHexa8(cell, m_node_coord, xi, eta, zeta);
+        element_matrix += computeElementMatrixHexa8Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.dN_dz, gp_info.det_j, lambda, mu);
+      }
+    }
+  }
+
+  return element_matrix;
 }

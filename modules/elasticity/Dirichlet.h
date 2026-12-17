@@ -26,52 +26,27 @@
 inline void FemModuleElasticity::
 _applyDirichlet(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof)
 {
-  // check if Hypre|Petsc solver is used and delegate to GPU for dirichlet assembly
-  auto use_gpu = options()->linearSystem.serviceName() == "HypreLinearSystem" ||
-    options()->linearSystem.serviceName() == "PetscLinearSystem";
-  if (use_gpu) {
-    _assembleDirichletsGpu();
+  BC::IArcaneFemBC* bc = options()->boundaryConditions();
+  if (!bc)
+    return;
+
+  auto* queue = acceleratorMng()->defaultQueue();
+  if (m_linear_system.hasSetCSRValues()) {
+    info() << "[ArcaneFem-Info] Applying Dirichlet on " << (queue->isAcceleratorPolicy() ? "GPU" : "CPU");
+
+    for (BC::IDirichletBoundaryCondition* bs : bc->dirichletBoundaryConditions())
+      FemUtils::Gpu::BoundaryConditions::applyDirichletToLhsAndRhs(bs, m_dofs_on_nodes, m_linear_system, mesh(), queue);
+
+    for (BC::IDirichletPointCondition* bs : bc->dirichletPointConditions())
+      FemUtils::Gpu::BoundaryConditions::applyPointDirichletToLhsAndRhs(bs, m_dofs_on_nodes, m_linear_system, mesh(), queue);
+    queue->barrier();
     return;
   }
 
-  info() << "[ArcaneFem-Info] Started module _assembleLinearOperatorCpu()";
+  info() << "[ArcaneFem-Info] Applying Dirichlet on CPU";
+  for (BC::IDirichletBoundaryCondition* bs : bc->dirichletBoundaryConditions())
+    ArcaneFemFunctions::BoundaryConditions::applyDirichletToLhsAndRhs(bs, node_dof, m_linear_system, rhs_values);
 
-  BC::IArcaneFemBC* bc = options()->boundaryConditions();
-  if (bc) {
-    for (BC::IDirichletBoundaryCondition* bs : bc->dirichletBoundaryConditions())
-      ArcaneFemFunctions::BoundaryConditions::applyDirichletToLhsAndRhs(bs, node_dof, m_linear_system, rhs_values);
-
-    for (BC::IDirichletPointCondition* bs : bc->dirichletPointConditions())
-      ArcaneFemFunctions::BoundaryConditions::applyPointDirichletToLhsAndRhs(bs, node_dof, m_linear_system, rhs_values);
-  }
-}
-
-/*---------------------------------------------------------------------------*/
-/**
- * @brief Applies dirichlet to LHS matrix and RHS vector of the linear system on Gpu.
- * 
- * This function applies Dirichlet boundary conditions to both the LHS matrix
- * and RHS vector of the linear system using GPU acceleration.
- * 
- * @param rhs_values The variable representing the RHS vector to be updated.
- * @param node_dof The connectivity view mapping nodes to their corresponding
- */
-/*---------------------------------------------------------------------------*/
-
-void FemModuleElasticity::_assembleDirichletsGpu()
-{
-  info() << "[ArcaneFem-Info] Started module  _assembleLinearOperatorGpu()";
-
-  auto queue = subDomain()->acceleratorMng()->defaultQueue();
-  auto mesh_ptr = mesh();
-
-  BC::IArcaneFemBC* bc = options()->boundaryConditions();
-
-  if (bc) {
-    for (BC::IDirichletBoundaryCondition* bs : bc->dirichletBoundaryConditions())
-      FemUtils::Gpu::BoundaryConditions::applyDirichletToLhsAndRhs(bs, m_dofs_on_nodes, m_linear_system, mesh_ptr, queue);
-
-    for (BC::IDirichletPointCondition* bs : bc->dirichletPointConditions())
-      FemUtils::Gpu::BoundaryConditions::applyPointDirichletToLhsAndRhs(bs, m_dofs_on_nodes, m_linear_system, mesh_ptr, queue);
-  }
+  for (BC::IDirichletPointCondition* bs : bc->dirichletPointConditions())
+    ArcaneFemFunctions::BoundaryConditions::applyPointDirichletToLhsAndRhs(bs, node_dof, m_linear_system, rhs_values);
 }
