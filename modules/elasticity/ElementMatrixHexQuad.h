@@ -47,8 +47,9 @@
  */
 /*---------------------------------------------------------------------------*/
 
-ARCCORE_HOST_DEVICE RealMatrix<8, 8> computeElementMatrixQuad4Base(
-const RealVector<4>& dxu, const RealVector<4>& dyu, Real integration_weight, Real lambda, Real mu)
+ARCCORE_HOST_DEVICE void
+computeElementMatrixQuad4Base(
+const RealVector<4>& dxu, const RealVector<4>& dyu, Real integration_weight, Real lambda, Real mu, RealMatrix<8, 8>& element_matrix)
 {
   // Create displacement gradient vectors for x and y components
   // For quad4: 4 nodes × 2 DOF = 8 total DOF
@@ -58,16 +59,24 @@ const RealVector<4>& dxu, const RealVector<4>& dyu, Real integration_weight, Rea
   RealVector<8> dxUy = {{ 0., dxu(0), 0., dxu(1), 0., dxu(2), 0., dxu(3) }};
   RealVector<8> dyUy = {{ 0., dyu(0), 0., dyu(1), 0., dyu(2), 0., dyu(3) }};
 
-  // ∫∫ (λ+2μ)(∂𝑢𝑥/∂𝑥 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑦/∂𝑦 ∂𝑣𝑦/∂𝑦)
-  RealMatrix<8, 8> normal_strain_energy = (lambda + 2 * mu) * ((dxUx ^ dxUx) + (dyUy ^ dyUy)) * integration_weight;
+  const RealVector<8> shear_gradient = dyUx + dxUy;
 
-  // ∫∫ λ(∂𝑢𝑦/∂𝑦 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑥/∂𝑥 ∂𝑣𝑦/∂𝑦)
-  RealMatrix<8, 8> compressibility_effect = (lambda) * ((dyUy ^ dxUx) + (dxUx ^ dyUy)) * integration_weight;
+  for (Int32 row = 0; row < 8; ++row) {
+    for (Int32 col = 0; col < 8; ++col) {
+      // ∫∫ (λ+2μ)(∂𝑢𝑥/∂𝑥 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑦/∂𝑦 ∂𝑣𝑦/∂𝑦)
+      const Real normal_strain_energy = (lambda + 2 * mu) *
+      (dxUx(row) * dxUx(col) + dyUy(row) * dyUy(col)) * integration_weight;
 
-  // ∫∫ μ(∂𝑢𝑦/∂𝑥 + ∂𝑢𝑥/∂𝑦)(∂𝑣𝑥/∂𝑦 + ∂𝑣𝑦/∂𝑥)
-  RealMatrix<8, 8> shear_energy = (mu) * ((dxUy + dyUx) ^ (dyUx + dxUy)) * integration_weight;
+      // ∫∫ λ(∂𝑢𝑦/∂𝑦 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑥/∂𝑥 ∂𝑣𝑦/∂𝑦)
+      const Real compressibility_effect = lambda *
+      (dyUy(row) * dxUx(col) + dxUx(row) * dyUy(col)) * integration_weight;
 
-  return (normal_strain_energy + compressibility_effect + shear_energy);
+      // ∫∫ μ(∂𝑢𝑦/∂𝑥 + ∂𝑢𝑥/∂𝑦)(∂𝑣𝑥/∂𝑦 + ∂𝑣𝑦/∂𝑥)
+      const Real shear_energy = mu * shear_gradient(row) * shear_gradient(col) * integration_weight;
+
+      element_matrix(row, col) += normal_strain_energy + compressibility_effect + shear_energy;
+    }
+  }
 }
 
 ARCCORE_HOST_DEVICE RealMatrix<8, 8>
@@ -84,7 +93,7 @@ computeElementMatrixQuad4Gpu(CellLocalId cell_lid, const IndexedCellNodeConnecti
     for (const auto& [eta, weight_eta] : gauss_points) {
       const auto gp_info = Arcane::FemUtils::Gpu::FeOperation2D::computeGradientsAndJacobianQuad4Gpu(cell_lid, cn_cv, in_node_coord, xi, eta);
       const Real integration_weight = weight_xi * weight_eta * gp_info.det_j;
-      element_matrix += computeElementMatrixQuad4Base(gp_info.dN_dx, gp_info.dN_dy, integration_weight, lambda, mu);
+      computeElementMatrixQuad4Base(gp_info.dN_dx, gp_info.dN_dy, integration_weight, lambda, mu, element_matrix);
     }
   }
 
@@ -149,7 +158,7 @@ RealMatrix<8, 8> FemModuleElasticity::_computeElementMatrixQuad4(Cell cell)
     for (const auto& [eta, weight_eta] : gauss_points) {
       const auto gp_info = ArcaneFemFunctions::FeOperation2D::computeGradientsAndJacobianQuad4(cell, m_node_coord, xi, eta);
       const Real integration_weight = weight_xi * weight_eta * gp_info.det_j;
-      element_matrix += computeElementMatrixQuad4Base(gp_info.dN_dx, gp_info.dN_dy, integration_weight, lambda, mu);
+      computeElementMatrixQuad4Base(gp_info.dN_dx, gp_info.dN_dy, integration_weight, lambda, mu, element_matrix);
     }
   }
 
@@ -192,8 +201,9 @@ RealMatrix<8, 8> FemModuleElasticity::_computeElementMatrixQuad4(Cell cell)
  */
 /*---------------------------------------------------------------------------*/
 
-ARCCORE_HOST_DEVICE RealMatrix<16, 16> computeElementMatrixQuad8Base(
-const RealVector<8>& dxu, const RealVector<8>& dyu, Real integration_weight, Real lambda, Real mu)
+ARCCORE_HOST_DEVICE void
+computeElementMatrixQuad8Base(
+const RealVector<8>& dxu, const RealVector<8>& dyu, Real integration_weight, Real lambda, Real mu, RealMatrix<16, 16>& element_matrix)
 {
   // Create displacement gradient vectors for x and y components
   // For quad8: 8 nodes × 2 DOF = 16 total DOF
@@ -207,16 +217,24 @@ const RealVector<8>& dxu, const RealVector<8>& dyu, Real integration_weight, Rea
   RealVector<16> dyUy = {{ 0., dyu(0), 0., dyu(1), 0., dyu(2), 0., dyu(3),
                             0., dyu(4), 0., dyu(5), 0., dyu(6), 0., dyu(7) }};
 
-  // ∫∫ (λ+2μ)(∂𝑢𝑥/∂𝑥 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑦/∂𝑦 ∂𝑣𝑦/∂𝑦)
-  RealMatrix<16, 16> normal_strain_energy = (lambda + 2 * mu) * ((dxUx ^ dxUx) + (dyUy ^ dyUy)) * integration_weight;
+  const RealVector<16> shear_gradient = dyUx + dxUy;
 
-  // ∫∫ λ(∂𝑢𝑦/∂𝑦 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑥/∂𝑥 ∂𝑣𝑦/∂𝑦)
-  RealMatrix<16, 16> compressibility_effect = (lambda) * ((dyUy ^ dxUx) + (dxUx ^ dyUy)) * integration_weight;
+  for (Int32 row = 0; row < 16; ++row) {
+    for (Int32 col = 0; col < 16; ++col) {
+      // ∫∫ (λ+2μ)(∂𝑢𝑥/∂𝑥 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑦/∂𝑦 ∂𝑣𝑦/∂𝑦)
+      const Real normal_strain_energy = (lambda + 2 * mu) *
+      (dxUx(row) * dxUx(col) + dyUy(row) * dyUy(col)) * integration_weight;
 
-  // ∫∫ μ(∂𝑢𝑦/∂𝑥 + ∂𝑢𝑥/∂𝑦)(∂𝑣𝑥/∂𝑦 + ∂𝑣𝑦/∂𝑥)
-  RealMatrix<16, 16> shear_energy = (mu) * ((dxUy + dyUx) ^ (dyUx + dxUy)) * integration_weight;
+      // ∫∫ λ(∂𝑢𝑦/∂𝑦 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑥/∂𝑥 ∂𝑣𝑦/∂𝑦)
+      const Real compressibility_effect = lambda *
+      (dyUy(row) * dxUx(col) + dxUx(row) * dyUy(col)) * integration_weight;
 
-  return (normal_strain_energy + compressibility_effect + shear_energy);
+      // ∫∫ μ(∂𝑢𝑦/∂𝑥 + ∂𝑢𝑥/∂𝑦)(∂𝑣𝑥/∂𝑦 + ∂𝑣𝑦/∂𝑥)
+      const Real shear_energy = mu * shear_gradient(row) * shear_gradient(col) * integration_weight;
+
+      element_matrix(row, col) += normal_strain_energy + compressibility_effect + shear_energy;
+    }
+  }
 }
 
 ARCCORE_HOST_DEVICE RealMatrix<16, 16>
@@ -234,7 +252,7 @@ computeElementMatrixQuad8Gpu(CellLocalId cell_lid, const IndexedCellNodeConnecti
     for (const auto& [eta, weight_eta] : gauss_points) {
       const auto gp_info = FemUtils::Gpu::FeOperation2D::computeGradientsAndJacobianQuad8Gpu(cell_lid, cell_node, node_coord, xi, eta);
       const Real integration_weight = weight_xi * weight_eta * gp_info.det_j;
-      element_matrix += computeElementMatrixQuad8Base(gp_info.dN_dx, gp_info.dN_dy, integration_weight, lambda, mu);
+      computeElementMatrixQuad8Base(gp_info.dN_dx, gp_info.dN_dy, integration_weight, lambda, mu, element_matrix);
     }
   }
 
@@ -291,7 +309,7 @@ RealMatrix<16, 16> FemModuleElasticity::_computeElementMatrixQuad8(Cell cell)
     for (const auto& [eta, weight_eta] : gauss_points) {
       const auto gp_info = ArcaneFemFunctions::FeOperation2D::computeGradientsAndJacobianQuad8(cell, m_node_coord, xi, eta);
       const Real integration_weight = weight_xi * weight_eta * gp_info.det_j;
-      element_matrix += computeElementMatrixQuad8Base(gp_info.dN_dx, gp_info.dN_dy, integration_weight, lambda, mu);
+      computeElementMatrixQuad8Base(gp_info.dN_dx, gp_info.dN_dy, integration_weight, lambda, mu, element_matrix);
     }
   }
 
@@ -334,8 +352,9 @@ RealMatrix<16, 16> FemModuleElasticity::_computeElementMatrixQuad8(Cell cell)
  */
 /*---------------------------------------------------------------------------*/
 
-ARCCORE_HOST_DEVICE RealMatrix<18, 18> computeElementMatrixQuad9Base(
-const RealVector<9>& dxu, const RealVector<9>& dyu, Real integration_weight, Real lambda, Real mu)
+ARCCORE_HOST_DEVICE void
+computeElementMatrixQuad9Base(
+const RealVector<9>& dxu, const RealVector<9>& dyu, Real integration_weight, Real lambda, Real mu, RealMatrix<18, 18>& element_matrix)
 {
   // Create displacement gradient vectors for x and y components
   // For quad9: 9 nodes × 2 DOF = 18 total DOF
@@ -349,16 +368,24 @@ const RealVector<9>& dxu, const RealVector<9>& dyu, Real integration_weight, Rea
   RealVector<18> dyUy = {{ 0., dyu(0), 0., dyu(1), 0., dyu(2), 0., dyu(3),
                             0., dyu(4), 0., dyu(5), 0., dyu(6), 0., dyu(7), 0., dyu(8) }};
 
-  // ∫∫ (λ+2μ)(∂𝑢𝑥/∂𝑥 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑦/∂𝑦 ∂𝑣𝑦/∂𝑦)
-  RealMatrix<18, 18> normal_strain_energy = (lambda + 2 * mu) * ((dxUx ^ dxUx) + (dyUy ^ dyUy)) * integration_weight;
+  const RealVector<18> shear_gradient = dyUx + dxUy;
 
-  // ∫∫ λ(∂𝑢𝑦/∂𝑦 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑥/∂𝑥 ∂𝑣𝑦/∂𝑦)
-  RealMatrix<18, 18> compressibility_effect = (lambda) * ((dyUy ^ dxUx) + (dxUx ^ dyUy)) * integration_weight;
+  for (Int32 row = 0; row < 18; ++row) {
+    for (Int32 col = 0; col < 18; ++col) {
+      // ∫∫ (λ+2μ)(∂𝑢𝑥/∂𝑥 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑦/∂𝑦 ∂𝑣𝑦/∂𝑦)
+      const Real normal_strain_energy = (lambda + 2 * mu) *
+      (dxUx(row) * dxUx(col) + dyUy(row) * dyUy(col)) * integration_weight;
 
-  // ∫∫ μ(∂𝑢𝑦/∂𝑥 + ∂𝑢𝑥/∂𝑦)(∂𝑣𝑥/∂𝑦 + ∂𝑣𝑦/∂𝑥)
-  RealMatrix<18, 18> shear_energy = (mu) * ((dxUy + dyUx) ^ (dyUx + dxUy)) * integration_weight;
+      // ∫∫ λ(∂𝑢𝑦/∂𝑦 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑥/∂𝑥 ∂𝑣𝑦/∂𝑦)
+      const Real compressibility_effect = lambda *
+      (dyUy(row) * dxUx(col) + dxUx(row) * dyUy(col)) * integration_weight;
 
-  return (normal_strain_energy + compressibility_effect + shear_energy);
+      // ∫∫ μ(∂𝑢𝑦/∂𝑥 + ∂𝑢𝑥/∂𝑦)(∂𝑣𝑥/∂𝑦 + ∂𝑣𝑦/∂𝑥)
+      const Real shear_energy = mu * shear_gradient(row) * shear_gradient(col) * integration_weight;
+
+      element_matrix(row, col) += normal_strain_energy + compressibility_effect + shear_energy;
+    }
+  }
 }
 
 ARCCORE_HOST_DEVICE RealMatrix<18, 18>
@@ -376,7 +403,7 @@ computeElementMatrixQuad9Gpu(CellLocalId cell_lid, const IndexedCellNodeConnecti
     for (const auto& [eta, weight_eta] : gauss_points) {
       const auto gp_info = FemUtils::Gpu::FeOperation2D::computeGradientsAndJacobianQuad9Gpu(cell_lid, cell_node, node_coord, xi, eta);
       const Real integration_weight = weight_xi * weight_eta * gp_info.det_j;
-      element_matrix += computeElementMatrixQuad9Base(gp_info.dN_dx, gp_info.dN_dy, integration_weight, lambda, mu);
+      computeElementMatrixQuad9Base(gp_info.dN_dx, gp_info.dN_dy, integration_weight, lambda, mu, element_matrix);
     }
   }
 
@@ -433,7 +460,7 @@ RealMatrix<18, 18> FemModuleElasticity::_computeElementMatrixQuad9(Cell cell)
     for (const auto& [eta, weight_eta] : gauss_points) {
       const auto gp_info = ArcaneFemFunctions::FeOperation2D::computeGradientsAndJacobianQuad9(cell, m_node_coord, xi, eta);
       const Real integration_weight = weight_xi * weight_eta * gp_info.det_j;
-      element_matrix += computeElementMatrixQuad9Base(gp_info.dN_dx, gp_info.dN_dy, integration_weight, lambda, mu);
+      computeElementMatrixQuad9Base(gp_info.dN_dx, gp_info.dN_dy, integration_weight, lambda, mu, element_matrix);
     }
   }
 
@@ -470,9 +497,10 @@ RealMatrix<18, 18> FemModuleElasticity::_computeElementMatrixQuad9(Cell cell)
  */
 /*---------------------------------------------------------------------------*/
 
-ARCCORE_HOST_DEVICE RealMatrix<24, 24> computeElementMatrixHexa8Base(
+ARCCORE_HOST_DEVICE void
+computeElementMatrixHexa8Base(
 const RealVector<8>& dxu, const RealVector<8>& dyu, const RealVector<8>& dzu,
-Real integration_weight, Real lambda, Real mu)
+Real integration_weight, Real lambda, Real mu, RealMatrix<24, 24>& element_matrix)
 {
 
   // Create displacement gradient vectors for x, y, z components
@@ -503,21 +531,38 @@ Real integration_weight, Real lambda, Real mu)
   RealVector<24> dzUz = { { 0., 0., dzu(0), 0., 0., dzu(1), 0., 0., dzu(2), 0., 0., dzu(3),
                             0., 0., dzu(4), 0., 0., dzu(5), 0., 0., dzu(6), 0., 0., dzu(7) } };
 
-  // Normal strain energy terms: ∫∫∫ (λ+2μ)(∂𝑢𝑥/∂𝑥 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑦/∂𝑦 ∂𝑣𝑦/∂𝑦 + ∂𝑢𝑧/∂𝑧 ∂𝑣𝑧/∂𝑧)
-  RealMatrix<24, 24> normal_strain_energy = (lambda + 2 * mu) *
-  ((dxUx ^ dxUx) + (dyUy ^ dyUy) + (dzUz ^ dzUz)) * integration_weight;
+  const RealVector<24> shear_gradient_xy = dyUx + dxUy;
+  const RealVector<24> shear_gradient_xz = dzUx + dxUz;
+  const RealVector<24> shear_gradient_yz = dzUy + dyUz;
 
-  // Compressibility effects: ∫∫∫ λ(∂𝑢𝑦/∂𝑦 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑥/∂𝑥 ∂𝑣𝑦/∂𝑦 + ∂𝑢𝑧/∂𝑧 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑥/∂𝑥 ∂𝑣𝑧/∂𝑧 + ∂𝑢𝑦/∂𝑦 ∂𝑣𝑧/∂𝑧 + ∂𝑢𝑧/∂𝑧 ∂𝑣𝑦/∂𝑦 )
-  RealMatrix<24, 24> compressibility_effect = lambda *
-  ((dxUx ^ (dyUy + dzUz)) + (dyUy ^ (dxUx + dzUz)) + (dzUz ^ (dxUx + dyUy))) * integration_weight;
+  for (Int32 row = 0; row < 24; ++row) {
+    for (Int32 col = 0; col < 24; ++col) {
+      // Normal strain energy terms
+      // ∫∫∫ (λ+2μ)(∂𝑢𝑥/∂𝑥 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑦/∂𝑦 ∂𝑣𝑦/∂𝑦 + ∂𝑢𝑧/∂𝑧 ∂𝑣𝑧/∂𝑧)
+      const Real normal_strain_energy = (lambda + 2 * mu) *
+      (dxUx(row) * dxUx(col) + dyUy(row) * dyUy(col) + dzUz(row) * dzUz(col)) * integration_weight;
 
-  // Shear energy terms: ∫∫∫ μ(∂𝑢𝑦/∂𝑥 + ∂𝑢𝑥/∂𝑦)(∂𝑣𝑥/∂𝑦 + ∂𝑣𝑦/∂𝑥) +
-  //                         μ(∂𝑢𝑧/∂𝑦 + ∂𝑢𝑦/∂𝑧)(∂𝑣𝑦/∂𝑧 + ∂𝑣𝑧/∂𝑦) +
-  //                         μ(∂𝑢𝑥/∂𝑧 + ∂𝑢𝑧/∂𝑥)(∂𝑣𝑧/∂𝑥 + ∂𝑣𝑥/∂𝑧)
-  RealMatrix<24, 24> shear_energy = mu * (((dyUx + dxUy) ^ (dyUx + dxUy)) + ((dzUx + dxUz) ^ (dzUx + dxUz)) + ((dzUy + dyUz) ^ (dzUy + dyUz))) *
-  integration_weight;
+      // Compressibility effects
+      // ∫∫∫ λ(∂𝑢𝑦/∂𝑦 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑥/∂𝑥 ∂𝑣𝑦/∂𝑦
+      //       + ∂𝑢𝑧/∂𝑧 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑥/∂𝑥 ∂𝑣𝑧/∂𝑧
+      //       + ∂𝑢𝑦/∂𝑦 ∂𝑣𝑧/∂𝑧 + ∂𝑢𝑧/∂𝑧 ∂𝑣𝑦/∂𝑦)
+      const Real compressibility_effect = lambda *
+      (dxUx(row) * (dyUy(col) + dzUz(col)) +
+       dyUy(row) * (dxUx(col) + dzUz(col)) +
+       dzUz(row) * (dxUx(col) + dyUy(col))) * integration_weight;
 
-  return (normal_strain_energy + compressibility_effect + shear_energy);
+      // Shear energy terms
+      // ∫∫∫ μ(∂𝑢𝑦/∂𝑥 + ∂𝑢𝑥/∂𝑦)(∂𝑣𝑥/∂𝑦 + ∂𝑣𝑦/∂𝑥)
+      //   + μ(∂𝑢𝑧/∂𝑦 + ∂𝑢𝑦/∂𝑧)(∂𝑣𝑦/∂𝑧 + ∂𝑣𝑧/∂𝑦)
+      //   + μ(∂𝑢𝑥/∂𝑧 + ∂𝑢𝑧/∂𝑥)(∂𝑣𝑧/∂𝑥 + ∂𝑣𝑥/∂𝑧)
+      const Real shear_energy = mu *
+      (shear_gradient_xy(row) * shear_gradient_xy(col) +
+       shear_gradient_xz(row) * shear_gradient_xz(col) +
+       shear_gradient_yz(row) * shear_gradient_yz(col)) * integration_weight;
+
+      element_matrix(row, col) += normal_strain_energy + compressibility_effect + shear_energy;
+    }
+  }
 }
 
 ARCCORE_HOST_DEVICE RealMatrix<24, 24>
@@ -535,7 +580,7 @@ computeElementMatrixHexa8Gpu(CellLocalId cell_lid, const IndexedCellNodeConnecti
       for (const auto& [zeta, weight_zeta] : gauss_points) {
         const auto gp_info = Arcane::FemUtils::Gpu::FeOperation3D::computeGradientsAndJacobianHexa8Gpu(cell_lid, cn_cv, in_node_coord, xi, eta, zeta);
         const Real integration_weight = weight_xi * weight_eta * weight_zeta * gp_info.det_j;
-        element_matrix += computeElementMatrixHexa8Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.dN_dz, integration_weight, lambda, mu);
+        computeElementMatrixHexa8Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.dN_dz, integration_weight, lambda, mu, element_matrix);
       }
     }
   }
@@ -630,7 +675,405 @@ RealMatrix<24, 24> FemModuleElasticity::_computeElementMatrixHexa8(Cell cell)
       for (const auto& [zeta, weight_zeta] : gauss_points) {
         const auto gp_info = ArcaneFemFunctions::FeOperation3D::computeGradientsAndJacobianHexa8(cell, m_node_coord, xi, eta, zeta);
         const Real integration_weight = weight_xi * weight_eta * weight_zeta * gp_info.det_j;
-        element_matrix += computeElementMatrixHexa8Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.dN_dz, integration_weight, lambda, mu);
+        computeElementMatrixHexa8Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.dN_dz, integration_weight, lambda, mu, element_matrix);
+      }
+    }
+  }
+
+  return element_matrix;
+}
+
+/*---------------------------------------------------------------------------*/
+
+ARCCORE_HOST_DEVICE void
+computeElementMatrixHexa20Base(const RealVector<20>& dxu, const RealVector<20>& dyu, const RealVector<20>& dzu,
+                               Real integration_weight, Real lambda, Real mu, RealMatrix<60, 60>& element_matrix)
+{
+  // Create displacement gradient vectors for x, y, z components.
+  // For hex20, 20 nodes × 3 DOF = 60 total DOF.
+  // Pattern [u1x, u1y, u1z, u2x, u2y, u2z, ..., u20x, u20y, u20z].
+
+  // X-displacement gradients
+  const RealVector<60> dxUx = { { dxu(0), 0., 0., dxu(1), 0., 0., dxu(2), 0., 0., dxu(3), 0., 0.,
+                                  dxu(4), 0., 0., dxu(5), 0., 0., dxu(6), 0., 0., dxu(7), 0., 0.,
+                                  dxu(8), 0., 0., dxu(9), 0., 0., dxu(10), 0., 0., dxu(11), 0., 0.,
+                                  dxu(12), 0., 0., dxu(13), 0., 0., dxu(14), 0., 0., dxu(15), 0., 0.,
+                                  dxu(16), 0., 0., dxu(17), 0., 0., dxu(18), 0., 0., dxu(19), 0., 0. } };
+  const RealVector<60> dyUx = { { dyu(0), 0., 0., dyu(1), 0., 0., dyu(2), 0., 0., dyu(3), 0., 0.,
+                                  dyu(4), 0., 0., dyu(5), 0., 0., dyu(6), 0., 0., dyu(7), 0., 0.,
+                                  dyu(8), 0., 0., dyu(9), 0., 0., dyu(10), 0., 0., dyu(11), 0., 0.,
+                                  dyu(12), 0., 0., dyu(13), 0., 0., dyu(14), 0., 0., dyu(15), 0., 0.,
+                                  dyu(16), 0., 0., dyu(17), 0., 0., dyu(18), 0., 0., dyu(19), 0., 0. } };
+  const RealVector<60> dzUx = { { dzu(0), 0., 0., dzu(1), 0., 0., dzu(2), 0., 0., dzu(3), 0., 0.,
+                                  dzu(4), 0., 0., dzu(5), 0., 0., dzu(6), 0., 0., dzu(7), 0., 0.,
+                                  dzu(8), 0., 0., dzu(9), 0., 0., dzu(10), 0., 0., dzu(11), 0., 0.,
+                                  dzu(12), 0., 0., dzu(13), 0., 0., dzu(14), 0., 0., dzu(15), 0., 0.,
+                                  dzu(16), 0., 0., dzu(17), 0., 0., dzu(18), 0., 0., dzu(19), 0., 0. } };
+
+  // Y-displacement gradients
+  const RealVector<60> dxUy = { { 0., dxu(0), 0., 0., dxu(1), 0., 0., dxu(2), 0., 0., dxu(3), 0.,
+                                  0., dxu(4), 0., 0., dxu(5), 0., 0., dxu(6), 0., 0., dxu(7), 0.,
+                                  0., dxu(8), 0., 0., dxu(9), 0., 0., dxu(10), 0., 0., dxu(11), 0.,
+                                  0., dxu(12), 0., 0., dxu(13), 0., 0., dxu(14), 0., 0., dxu(15), 0.,
+                                  0., dxu(16), 0., 0., dxu(17), 0., 0., dxu(18), 0., 0., dxu(19), 0. } };
+  const RealVector<60> dyUy = { { 0., dyu(0), 0., 0., dyu(1), 0., 0., dyu(2), 0., 0., dyu(3), 0.,
+                                  0., dyu(4), 0., 0., dyu(5), 0., 0., dyu(6), 0., 0., dyu(7), 0.,
+                                  0., dyu(8), 0., 0., dyu(9), 0., 0., dyu(10), 0., 0., dyu(11), 0.,
+                                  0., dyu(12), 0., 0., dyu(13), 0., 0., dyu(14), 0., 0., dyu(15), 0.,
+                                  0., dyu(16), 0., 0., dyu(17), 0., 0., dyu(18), 0., 0., dyu(19), 0. } };
+  const RealVector<60> dzUy = { { 0., dzu(0), 0., 0., dzu(1), 0., 0., dzu(2), 0., 0., dzu(3), 0.,
+                                  0., dzu(4), 0., 0., dzu(5), 0., 0., dzu(6), 0., 0., dzu(7), 0.,
+                                  0., dzu(8), 0., 0., dzu(9), 0., 0., dzu(10), 0., 0., dzu(11), 0.,
+                                  0., dzu(12), 0., 0., dzu(13), 0., 0., dzu(14), 0., 0., dzu(15), 0.,
+                                  0., dzu(16), 0., 0., dzu(17), 0., 0., dzu(18), 0., 0., dzu(19), 0. } };
+
+  // Z-displacement gradients
+  const RealVector<60> dxUz = { { 0., 0., dxu(0), 0., 0., dxu(1), 0., 0., dxu(2), 0., 0., dxu(3),
+                                  0., 0., dxu(4), 0., 0., dxu(5), 0., 0., dxu(6), 0., 0., dxu(7),
+                                  0., 0., dxu(8), 0., 0., dxu(9), 0., 0., dxu(10), 0., 0., dxu(11),
+                                  0., 0., dxu(12), 0., 0., dxu(13), 0., 0., dxu(14), 0., 0., dxu(15),
+                                  0., 0., dxu(16), 0., 0., dxu(17), 0., 0., dxu(18), 0., 0., dxu(19) } };
+  const RealVector<60> dyUz = { { 0., 0., dyu(0), 0., 0., dyu(1), 0., 0., dyu(2), 0., 0., dyu(3),
+                                  0., 0., dyu(4), 0., 0., dyu(5), 0., 0., dyu(6), 0., 0., dyu(7),
+                                  0., 0., dyu(8), 0., 0., dyu(9), 0., 0., dyu(10), 0., 0., dyu(11),
+                                  0., 0., dyu(12), 0., 0., dyu(13), 0., 0., dyu(14), 0., 0., dyu(15),
+                                  0., 0., dyu(16), 0., 0., dyu(17), 0., 0., dyu(18), 0., 0., dyu(19) } };
+  const RealVector<60> dzUz = { { 0., 0., dzu(0), 0., 0., dzu(1), 0., 0., dzu(2), 0., 0., dzu(3),
+                                  0., 0., dzu(4), 0., 0., dzu(5), 0., 0., dzu(6), 0., 0., dzu(7),
+                                  0., 0., dzu(8), 0., 0., dzu(9), 0., 0., dzu(10), 0., 0., dzu(11),
+                                  0., 0., dzu(12), 0., 0., dzu(13), 0., 0., dzu(14), 0., 0., dzu(15),
+                                  0., 0., dzu(16), 0., 0., dzu(17), 0., 0., dzu(18), 0., 0., dzu(19) } };
+
+  const RealVector<60> shear_gradient_xy = dyUx + dxUy;
+  const RealVector<60> shear_gradient_xz = dzUx + dxUz;
+  const RealVector<60> shear_gradient_yz = dzUy + dyUz;
+
+  for (Int32 row = 0; row < 60; ++row) {
+    for (Int32 col = 0; col < 60; ++col) {
+      // Normal strain energy terms
+      // ∫∫∫ (λ+2μ)(∂𝑢𝑥/∂𝑥 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑦/∂𝑦 ∂𝑣𝑦/∂𝑦 + ∂𝑢𝑧/∂𝑧 ∂𝑣𝑧/∂𝑧)
+      const Real normal_strain_energy = (lambda + 2 * mu) *
+      (dxUx(row) * dxUx(col) + dyUy(row) * dyUy(col) + dzUz(row) * dzUz(col)) * integration_weight;
+
+      // Compressibility effects
+      // ∫∫∫ λ(∂𝑢𝑦/∂𝑦 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑥/∂𝑥 ∂𝑣𝑦/∂𝑦
+      //       + ∂𝑢𝑧/∂𝑧 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑥/∂𝑥 ∂𝑣𝑧/∂𝑧
+      //       + ∂𝑢𝑦/∂𝑦 ∂𝑣𝑧/∂𝑧 + ∂𝑢𝑧/∂𝑧 ∂𝑣𝑦/∂𝑦)
+      const Real compressibility_effect = lambda *
+      (dxUx(row) * (dyUy(col) + dzUz(col)) +
+       dyUy(row) * (dxUx(col) + dzUz(col)) +
+       dzUz(row) * (dxUx(col) + dyUy(col))) * integration_weight;
+
+      // Shear energy terms
+      // ∫∫∫ μ(∂𝑢𝑦/∂𝑥 + ∂𝑢𝑥/∂𝑦)(∂𝑣𝑥/∂𝑦 + ∂𝑣𝑦/∂𝑥)
+      //   + μ(∂𝑢𝑧/∂𝑦 + ∂𝑢𝑦/∂𝑧)(∂𝑣𝑦/∂𝑧 + ∂𝑣𝑧/∂𝑦)
+      //   + μ(∂𝑢𝑥/∂𝑧 + ∂𝑢𝑧/∂𝑥)(∂𝑣𝑧/∂𝑥 + ∂𝑣𝑥/∂𝑧)
+      const Real shear_energy = mu *
+      (shear_gradient_xy(row) * shear_gradient_xy(col) +
+       shear_gradient_xz(row) * shear_gradient_xz(col) +
+       shear_gradient_yz(row) * shear_gradient_yz(col)) * integration_weight;
+
+      element_matrix(row, col) += normal_strain_energy + compressibility_effect + shear_energy;
+    }
+  }
+}
+
+ARCCORE_HOST_DEVICE RealMatrix<60, 60>
+computeElementMatrixHexa20Gpu(CellLocalId cell_lid, const IndexedCellNodeConnectivityView& cn_cv,
+                              const Accelerator::VariableNodeReal3InView& in_node_coord,
+                              Real lambda, Real mu)
+{
+  constexpr Real gauss_points[3][2] = {
+    { -0.77459666924148337704, 5.0 / 9.0 },
+    { 0.0, 8.0 / 9.0 },
+    { 0.77459666924148337704, 5.0 / 9.0 }
+  };
+  RealMatrix<60, 60> element_matrix;
+
+  for (const auto& [xi, weight_xi] : gauss_points) {
+    for (const auto& [eta, weight_eta] : gauss_points) {
+      for (const auto& [zeta, weight_zeta] : gauss_points) {
+        const auto gp_info = FemUtils::Gpu::FeOperation3D::computeGradientsAndJacobianHexa20Gpu(cell_lid, cn_cv, in_node_coord, xi, eta, zeta);
+        const Real integration_weight = weight_xi * weight_eta * weight_zeta * gp_info.det_j;
+        computeElementMatrixHexa20Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.dN_dz, integration_weight, lambda, mu, element_matrix);
+      }
+    }
+  }
+
+  return element_matrix;
+}
+
+ARCCORE_HOST_DEVICE RealMatrix<3, 60>
+computeElementVectorHexa20Gpu(CellLocalId cell_lid, const IndexedCellNodeConnectivityView& cn_cv,
+                              const Accelerator::VariableNodeReal3InView& in_node_coord,
+                              Real lambda, Real mu, Int32 row_node)
+{
+  constexpr Real gauss_points[3][2] = {
+    { -0.77459666924148337704, 5.0 / 9.0 },
+    { 0.0, 8.0 / 9.0 },
+    { 0.77459666924148337704, 5.0 / 9.0 }
+  };
+  RealMatrix<3, 60> element_rows;
+
+  for (const auto& [xi, weight_xi] : gauss_points) {
+    for (const auto& [eta, weight_eta] : gauss_points) {
+      for (const auto& [zeta, weight_zeta] : gauss_points) {
+        const auto gp_info = FemUtils::Gpu::FeOperation3D::computeGradientsAndJacobianHexa20Gpu(cell_lid, cn_cv, in_node_coord, xi, eta, zeta);
+        const Real integration_weight = weight_xi * weight_eta * weight_zeta * gp_info.det_j;
+        const Real dx_i = gp_info.dN_dx(row_node);
+        const Real dy_i = gp_info.dN_dy(row_node);
+        const Real dz_i = gp_info.dN_dz(row_node);
+
+        // Integrate the x, y and z rows for this test node.
+        for (Int32 j = 0; j < 20; ++j) {
+          const Int32 col = 3 * j;
+          const Real dx_j = gp_info.dN_dx(j);
+          const Real dy_j = gp_info.dN_dy(j);
+          const Real dz_j = gp_info.dN_dz(j);
+          const Real mu_dot = mu * (dx_i * dx_j + dy_i * dy_j + dz_i * dz_j);
+
+          element_rows(0, col) += (mu_dot + (lambda + mu) * dx_i * dx_j) * integration_weight;
+          element_rows(0, col + 1) += (lambda * dx_i * dy_j + mu * dy_i * dx_j) * integration_weight;
+          element_rows(0, col + 2) += (lambda * dx_i * dz_j + mu * dz_i * dx_j) * integration_weight;
+
+          element_rows(1, col) += (lambda * dy_i * dx_j + mu * dx_i * dy_j) * integration_weight;
+          element_rows(1, col + 1) += (mu_dot + (lambda + mu) * dy_i * dy_j) * integration_weight;
+          element_rows(1, col + 2) += (lambda * dy_i * dz_j + mu * dz_i * dy_j) * integration_weight;
+
+          element_rows(2, col) += (lambda * dz_i * dx_j + mu * dx_i * dz_j) * integration_weight;
+          element_rows(2, col + 1) += (lambda * dz_i * dy_j + mu * dy_i * dz_j) * integration_weight;
+          element_rows(2, col + 2) += (mu_dot + (lambda + mu) * dz_i * dz_j) * integration_weight;
+        }
+      }
+    }
+  }
+
+  return element_rows;
+}
+
+RealMatrix<60, 60> FemModuleElasticity::_computeElementMatrixHexa20(Cell cell)
+{
+  constexpr Real gauss_points[3][2] = {
+    { -0.77459666924148337704, 5.0 / 9.0 },
+    { 0.0, 8.0 / 9.0 },
+    { 0.77459666924148337704, 5.0 / 9.0 }
+  };
+  RealMatrix<60, 60> element_matrix;
+
+  for (const auto& [xi, weight_xi] : gauss_points) {
+    for (const auto& [eta, weight_eta] : gauss_points) {
+      for (const auto& [zeta, weight_zeta] : gauss_points) {
+        const auto gp_info = ArcaneFemFunctions::FeOperation3D::computeGradientsAndJacobianHexa20(cell, m_node_coord, xi, eta, zeta);
+        const Real integration_weight = weight_xi * weight_eta * weight_zeta * gp_info.det_j;
+        computeElementMatrixHexa20Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.dN_dz, integration_weight, lambda, mu, element_matrix);
+      }
+    }
+  }
+
+  return element_matrix;
+}
+
+/*---------------------------------------------------------------------------*/
+
+ARCCORE_HOST_DEVICE void
+computeElementMatrixHexa27Base(const RealVector<27>& dxu, const RealVector<27>& dyu, const RealVector<27>& dzu,
+                               Real integration_weight, Real lambda, Real mu, RealMatrix<81, 81>& element_matrix)
+{
+  // Create displacement gradient vectors for x, y, z components.
+  // For hex27, 27 nodes × 3 DOF = 81 total DOF.
+  // Pattern [u1x, u1y, u1z, u2x, u2y, u2z, ..., u27x, u27y, u27z].
+
+  // X-displacement gradients
+  const RealVector<81> dxUx = { { dxu(0), 0., 0., dxu(1), 0., 0., dxu(2), 0., 0., dxu(3), 0., 0.,
+                                  dxu(4), 0., 0., dxu(5), 0., 0., dxu(6), 0., 0., dxu(7), 0., 0.,
+                                  dxu(8), 0., 0., dxu(9), 0., 0., dxu(10), 0., 0., dxu(11), 0., 0.,
+                                  dxu(12), 0., 0., dxu(13), 0., 0., dxu(14), 0., 0., dxu(15), 0., 0.,
+                                  dxu(16), 0., 0., dxu(17), 0., 0., dxu(18), 0., 0., dxu(19), 0., 0.,
+                                  dxu(20), 0., 0., dxu(21), 0., 0., dxu(22), 0., 0., dxu(23), 0., 0.,
+                                  dxu(24), 0., 0., dxu(25), 0., 0., dxu(26), 0., 0. } };
+  const RealVector<81> dyUx = { { dyu(0), 0., 0., dyu(1), 0., 0., dyu(2), 0., 0., dyu(3), 0., 0.,
+                                  dyu(4), 0., 0., dyu(5), 0., 0., dyu(6), 0., 0., dyu(7), 0., 0.,
+                                  dyu(8), 0., 0., dyu(9), 0., 0., dyu(10), 0., 0., dyu(11), 0., 0.,
+                                  dyu(12), 0., 0., dyu(13), 0., 0., dyu(14), 0., 0., dyu(15), 0., 0.,
+                                  dyu(16), 0., 0., dyu(17), 0., 0., dyu(18), 0., 0., dyu(19), 0., 0.,
+                                  dyu(20), 0., 0., dyu(21), 0., 0., dyu(22), 0., 0., dyu(23), 0., 0.,
+                                  dyu(24), 0., 0., dyu(25), 0., 0., dyu(26), 0., 0. } };
+  const RealVector<81> dzUx = { { dzu(0), 0., 0., dzu(1), 0., 0., dzu(2), 0., 0., dzu(3), 0., 0.,
+                                  dzu(4), 0., 0., dzu(5), 0., 0., dzu(6), 0., 0., dzu(7), 0., 0.,
+                                  dzu(8), 0., 0., dzu(9), 0., 0., dzu(10), 0., 0., dzu(11), 0., 0.,
+                                  dzu(12), 0., 0., dzu(13), 0., 0., dzu(14), 0., 0., dzu(15), 0., 0.,
+                                  dzu(16), 0., 0., dzu(17), 0., 0., dzu(18), 0., 0., dzu(19), 0., 0.,
+                                  dzu(20), 0., 0., dzu(21), 0., 0., dzu(22), 0., 0., dzu(23), 0., 0.,
+                                  dzu(24), 0., 0., dzu(25), 0., 0., dzu(26), 0., 0. } };
+
+  // Y-displacement gradients
+  const RealVector<81> dxUy = { { 0., dxu(0), 0., 0., dxu(1), 0., 0., dxu(2), 0., 0., dxu(3), 0.,
+                                  0., dxu(4), 0., 0., dxu(5), 0., 0., dxu(6), 0., 0., dxu(7), 0.,
+                                  0., dxu(8), 0., 0., dxu(9), 0., 0., dxu(10), 0., 0., dxu(11), 0.,
+                                  0., dxu(12), 0., 0., dxu(13), 0., 0., dxu(14), 0., 0., dxu(15), 0.,
+                                  0., dxu(16), 0., 0., dxu(17), 0., 0., dxu(18), 0., 0., dxu(19), 0.,
+                                  0., dxu(20), 0., 0., dxu(21), 0., 0., dxu(22), 0., 0., dxu(23), 0.,
+                                  0., dxu(24), 0., 0., dxu(25), 0., 0., dxu(26), 0. } };
+  const RealVector<81> dyUy = { { 0., dyu(0), 0., 0., dyu(1), 0., 0., dyu(2), 0., 0., dyu(3), 0.,
+                                  0., dyu(4), 0., 0., dyu(5), 0., 0., dyu(6), 0., 0., dyu(7), 0.,
+                                  0., dyu(8), 0., 0., dyu(9), 0., 0., dyu(10), 0., 0., dyu(11), 0.,
+                                  0., dyu(12), 0., 0., dyu(13), 0., 0., dyu(14), 0., 0., dyu(15), 0.,
+                                  0., dyu(16), 0., 0., dyu(17), 0., 0., dyu(18), 0., 0., dyu(19), 0.,
+                                  0., dyu(20), 0., 0., dyu(21), 0., 0., dyu(22), 0., 0., dyu(23), 0.,
+                                  0., dyu(24), 0., 0., dyu(25), 0., 0., dyu(26), 0. } };
+  const RealVector<81> dzUy = { { 0., dzu(0), 0., 0., dzu(1), 0., 0., dzu(2), 0., 0., dzu(3), 0.,
+                                  0., dzu(4), 0., 0., dzu(5), 0., 0., dzu(6), 0., 0., dzu(7), 0.,
+                                  0., dzu(8), 0., 0., dzu(9), 0., 0., dzu(10), 0., 0., dzu(11), 0.,
+                                  0., dzu(12), 0., 0., dzu(13), 0., 0., dzu(14), 0., 0., dzu(15), 0.,
+                                  0., dzu(16), 0., 0., dzu(17), 0., 0., dzu(18), 0., 0., dzu(19), 0.,
+                                  0., dzu(20), 0., 0., dzu(21), 0., 0., dzu(22), 0., 0., dzu(23), 0.,
+                                  0., dzu(24), 0., 0., dzu(25), 0., 0., dzu(26), 0. } };
+
+  // Z-displacement gradients
+  const RealVector<81> dxUz = { { 0., 0., dxu(0), 0., 0., dxu(1), 0., 0., dxu(2), 0., 0., dxu(3),
+                                  0., 0., dxu(4), 0., 0., dxu(5), 0., 0., dxu(6), 0., 0., dxu(7),
+                                  0., 0., dxu(8), 0., 0., dxu(9), 0., 0., dxu(10), 0., 0., dxu(11),
+                                  0., 0., dxu(12), 0., 0., dxu(13), 0., 0., dxu(14), 0., 0., dxu(15),
+                                  0., 0., dxu(16), 0., 0., dxu(17), 0., 0., dxu(18), 0., 0., dxu(19),
+                                  0., 0., dxu(20), 0., 0., dxu(21), 0., 0., dxu(22), 0., 0., dxu(23),
+                                  0., 0., dxu(24), 0., 0., dxu(25), 0., 0., dxu(26) } };
+  const RealVector<81> dyUz = { { 0., 0., dyu(0), 0., 0., dyu(1), 0., 0., dyu(2), 0., 0., dyu(3),
+                                  0., 0., dyu(4), 0., 0., dyu(5), 0., 0., dyu(6), 0., 0., dyu(7),
+                                  0., 0., dyu(8), 0., 0., dyu(9), 0., 0., dyu(10), 0., 0., dyu(11),
+                                  0., 0., dyu(12), 0., 0., dyu(13), 0., 0., dyu(14), 0., 0., dyu(15),
+                                  0., 0., dyu(16), 0., 0., dyu(17), 0., 0., dyu(18), 0., 0., dyu(19),
+                                  0., 0., dyu(20), 0., 0., dyu(21), 0., 0., dyu(22), 0., 0., dyu(23),
+                                  0., 0., dyu(24), 0., 0., dyu(25), 0., 0., dyu(26) } };
+  const RealVector<81> dzUz = { { 0., 0., dzu(0), 0., 0., dzu(1), 0., 0., dzu(2), 0., 0., dzu(3),
+                                  0., 0., dzu(4), 0., 0., dzu(5), 0., 0., dzu(6), 0., 0., dzu(7),
+                                  0., 0., dzu(8), 0., 0., dzu(9), 0., 0., dzu(10), 0., 0., dzu(11),
+                                  0., 0., dzu(12), 0., 0., dzu(13), 0., 0., dzu(14), 0., 0., dzu(15),
+                                  0., 0., dzu(16), 0., 0., dzu(17), 0., 0., dzu(18), 0., 0., dzu(19),
+                                  0., 0., dzu(20), 0., 0., dzu(21), 0., 0., dzu(22), 0., 0., dzu(23),
+                                  0., 0., dzu(24), 0., 0., dzu(25), 0., 0., dzu(26) } };
+
+  const RealVector<81> shear_gradient_xy = dyUx + dxUy;
+  const RealVector<81> shear_gradient_xz = dzUx + dxUz;
+  const RealVector<81> shear_gradient_yz = dzUy + dyUz;
+
+  for (Int32 row = 0; row < 81; ++row) {
+    for (Int32 col = 0; col < 81; ++col) {
+      // Normal strain energy terms
+      // ∫∫∫ (λ+2μ)(∂𝑢𝑥/∂𝑥 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑦/∂𝑦 ∂𝑣𝑦/∂𝑦 + ∂𝑢𝑧/∂𝑧 ∂𝑣𝑧/∂𝑧)
+      const Real normal_strain_energy = (lambda + 2 * mu) *
+      (dxUx(row) * dxUx(col) + dyUy(row) * dyUy(col) + dzUz(row) * dzUz(col)) * integration_weight;
+
+      // Compressibility effects
+      // ∫∫∫ λ(∂𝑢𝑦/∂𝑦 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑥/∂𝑥 ∂𝑣𝑦/∂𝑦
+      //       + ∂𝑢𝑧/∂𝑧 ∂𝑣𝑥/∂𝑥 + ∂𝑢𝑥/∂𝑥 ∂𝑣𝑧/∂𝑧
+      //       + ∂𝑢𝑦/∂𝑦 ∂𝑣𝑧/∂𝑧 + ∂𝑢𝑧/∂𝑧 ∂𝑣𝑦/∂𝑦)
+      const Real compressibility_effect = lambda *
+      (dxUx(row) * (dyUy(col) + dzUz(col)) +
+       dyUy(row) * (dxUx(col) + dzUz(col)) +
+       dzUz(row) * (dxUx(col) + dyUy(col))) * integration_weight;
+
+      // Shear energy terms
+      // ∫∫∫ μ(∂𝑢𝑦/∂𝑥 + ∂𝑢𝑥/∂𝑦)(∂𝑣𝑥/∂𝑦 + ∂𝑣𝑦/∂𝑥)
+      //   + μ(∂𝑢𝑧/∂𝑦 + ∂𝑢𝑦/∂𝑧)(∂𝑣𝑦/∂𝑧 + ∂𝑣𝑧/∂𝑦)
+      //   + μ(∂𝑢𝑥/∂𝑧 + ∂𝑢𝑧/∂𝑥)(∂𝑣𝑧/∂𝑥 + ∂𝑣𝑥/∂𝑧)
+      const Real shear_energy = mu *
+      (shear_gradient_xy(row) * shear_gradient_xy(col) +
+       shear_gradient_xz(row) * shear_gradient_xz(col) +
+       shear_gradient_yz(row) * shear_gradient_yz(col)) * integration_weight;
+
+      element_matrix(row, col) += normal_strain_energy + compressibility_effect + shear_energy;
+    }
+  }
+}
+
+ARCCORE_HOST_DEVICE RealMatrix<81, 81>
+computeElementMatrixHexa27Gpu(CellLocalId cell_lid, const IndexedCellNodeConnectivityView& cn_cv,
+                              const Accelerator::VariableNodeReal3InView& in_node_coord,
+                              Real lambda, Real mu)
+{
+  constexpr Real gauss_points[3][2] = {
+    { -0.77459666924148337704, 5.0 / 9.0 },
+    { 0.0, 8.0 / 9.0 },
+    { 0.77459666924148337704, 5.0 / 9.0 }
+  };
+  RealMatrix<81, 81> element_matrix;
+
+  for (const auto& [xi, weight_xi] : gauss_points) {
+    for (const auto& [eta, weight_eta] : gauss_points) {
+      for (const auto& [zeta, weight_zeta] : gauss_points) {
+        const auto gp_info = FemUtils::Gpu::FeOperation3D::computeGradientsAndJacobianHexa27Gpu(cell_lid, cn_cv, in_node_coord, xi, eta, zeta);
+        const Real integration_weight = weight_xi * weight_eta * weight_zeta * gp_info.det_j;
+        computeElementMatrixHexa27Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.dN_dz, integration_weight, lambda, mu, element_matrix);
+      }
+    }
+  }
+
+  return element_matrix;
+}
+
+ARCCORE_HOST_DEVICE RealMatrix<3, 81>
+computeElementVectorHexa27Gpu(CellLocalId cell_lid, const IndexedCellNodeConnectivityView& cn_cv,
+                              const Accelerator::VariableNodeReal3InView& in_node_coord,
+                              Real lambda, Real mu, Int32 row_node)
+{
+  constexpr Real gauss_points[3][2] = {
+    { -0.77459666924148337704, 5.0 / 9.0 },
+    { 0.0, 8.0 / 9.0 },
+    { 0.77459666924148337704, 5.0 / 9.0 }
+  };
+  RealMatrix<3, 81> element_rows;
+
+  for (const auto& [xi, weight_xi] : gauss_points) {
+    for (const auto& [eta, weight_eta] : gauss_points) {
+      for (const auto& [zeta, weight_zeta] : gauss_points) {
+        const auto gp_info = FemUtils::Gpu::FeOperation3D::computeGradientsAndJacobianHexa27Gpu(cell_lid, cn_cv, in_node_coord, xi, eta, zeta);
+        const Real integration_weight = weight_xi * weight_eta * weight_zeta * gp_info.det_j;
+        const Real dx_i = gp_info.dN_dx(row_node);
+        const Real dy_i = gp_info.dN_dy(row_node);
+        const Real dz_i = gp_info.dN_dz(row_node);
+
+        // Integrate the x, y and z rows for this test node.
+        for (Int32 j = 0; j < 27; ++j) {
+          const Int32 col = 3 * j;
+          const Real dx_j = gp_info.dN_dx(j);
+          const Real dy_j = gp_info.dN_dy(j);
+          const Real dz_j = gp_info.dN_dz(j);
+          const Real mu_dot = mu * (dx_i * dx_j + dy_i * dy_j + dz_i * dz_j);
+
+          element_rows(0, col) += (mu_dot + (lambda + mu) * dx_i * dx_j) * integration_weight;
+          element_rows(0, col + 1) += (lambda * dx_i * dy_j + mu * dy_i * dx_j) * integration_weight;
+          element_rows(0, col + 2) += (lambda * dx_i * dz_j + mu * dz_i * dx_j) * integration_weight;
+
+          element_rows(1, col) += (lambda * dy_i * dx_j + mu * dx_i * dy_j) * integration_weight;
+          element_rows(1, col + 1) += (mu_dot + (lambda + mu) * dy_i * dy_j) * integration_weight;
+          element_rows(1, col + 2) += (lambda * dy_i * dz_j + mu * dz_i * dy_j) * integration_weight;
+
+          element_rows(2, col) += (lambda * dz_i * dx_j + mu * dx_i * dz_j) * integration_weight;
+          element_rows(2, col + 1) += (lambda * dz_i * dy_j + mu * dy_i * dz_j) * integration_weight;
+          element_rows(2, col + 2) += (mu_dot + (lambda + mu) * dz_i * dz_j) * integration_weight;
+        }
+      }
+    }
+  }
+
+  return element_rows;
+}
+
+RealMatrix<81, 81> FemModuleElasticity::_computeElementMatrixHexa27(Cell cell)
+{
+  constexpr Real gauss_points[3][2] = {
+    { -0.77459666924148337704, 5.0 / 9.0 },
+    { 0.0, 8.0 / 9.0 },
+    { 0.77459666924148337704, 5.0 / 9.0 }
+  };
+  RealMatrix<81, 81> element_matrix;
+
+  for (const auto& [xi, weight_xi] : gauss_points) {
+    for (const auto& [eta, weight_eta] : gauss_points) {
+      for (const auto& [zeta, weight_zeta] : gauss_points) {
+        const auto gp_info = ArcaneFemFunctions::FeOperation3D::computeGradientsAndJacobianHexa27(cell, m_node_coord, xi, eta, zeta);
+        const Real integration_weight = weight_xi * weight_eta * weight_zeta * gp_info.det_j;
+        computeElementMatrixHexa27Base(gp_info.dN_dx, gp_info.dN_dy, gp_info.dN_dz, integration_weight, lambda, mu, element_matrix);
       }
     }
   }

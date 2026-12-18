@@ -61,6 +61,10 @@ _applyBodyForce(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityVie
     }
     else if (m_is_hexa8_mesh)
       FemUtils::Gpu::BoundaryConditions3D::applyBodyForceToRhsHexa8(body_force, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+    else if (m_is_hexa20_mesh)
+      FemUtils::Gpu::BoundaryConditions3D::applyBodyForceToRhsHexa20(body_force, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+    else if (m_is_hexa27_mesh)
+      FemUtils::Gpu::BoundaryConditions3D::applyBodyForceToRhsHexa27(body_force, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
     else
       FemUtils::Gpu::BoundaryConditions3D::applyBodyForceToRhsTetra4(body_force, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
     queue->barrier();
@@ -79,6 +83,10 @@ _applyBodyForce(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityVie
   }
   else if (m_is_hexa8_mesh)
     ArcaneFemFunctions::BoundaryConditions3D::applyBodyForceToRhsHexa8(body_force, mesh(), node_dof, m_node_coord, rhs_values);
+  else if (m_is_hexa20_mesh)
+    ArcaneFemFunctions::BoundaryConditions3D::applyBodyForceToRhsHexa20(body_force, mesh(), node_dof, m_node_coord, rhs_values);
+  else if (m_is_hexa27_mesh)
+    ArcaneFemFunctions::BoundaryConditions3D::applyBodyForceToRhsHexa27(body_force, mesh(), node_dof, m_node_coord, rhs_values);
   else
     ArcaneFemFunctions::BoundaryConditions3D::applyBodyForceToRhsTetra4(body_force, mesh(), node_dof, m_node_coord, rhs_values);
 }

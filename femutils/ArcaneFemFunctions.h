@@ -161,6 +161,12 @@ class BoundaryConditions3D
   static void applyBodyForceToRhsHexa8(Real3 body_force, IMesh* mesh, const IndexedNodeDoFConnectivityView& node_dof,
                                       const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values);
 
+  static void applyBodyForceToRhsHexa20(Real3 body_force, IMesh* mesh, const IndexedNodeDoFConnectivityView& node_dof,
+                                      const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values);
+
+  static void applyBodyForceToRhsHexa27(Real3 body_force, IMesh* mesh, const IndexedNodeDoFConnectivityView& node_dof,
+                                      const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values);
+
   static void applyConstantSourceToRhsTetra4(Real qdot, IMesh* mesh,
                                              const IndexedNodeDoFConnectivityView& node_dof,
                                              const VariableNodeReal3& node_coord,
@@ -212,6 +218,16 @@ class BoundaryConditions3D
                                        VariableDoFReal& rhs_values);
 
   static void applyTractionToRhsHexa8(BC::ITractionBoundaryCondition* bs,
+                                      const IndexedNodeDoFConnectivityView& node_dof,
+                                      const VariableNodeReal3& node_coord,
+                                      VariableDoFReal& rhs_values);
+
+  static void applyTractionToRhsHexa20(BC::ITractionBoundaryCondition* bs,
+                                      const IndexedNodeDoFConnectivityView& node_dof,
+                                      const VariableNodeReal3& node_coord,
+                                      VariableDoFReal& rhs_values);
+
+  static void applyTractionToRhsHexa27(BC::ITractionBoundaryCondition* bs,
                                       const IndexedNodeDoFConnectivityView& node_dof,
                                       const VariableNodeReal3& node_coord,
                                       VariableDoFReal& rhs_values);

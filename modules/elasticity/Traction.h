@@ -49,6 +49,10 @@ _applyTraction(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
       }
       else if (m_is_hexa8_mesh)
         FemUtils::Gpu::BoundaryConditions3D::applyTractionToRhsHexa8(bs, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+      else if (m_is_hexa20_mesh)
+        FemUtils::Gpu::BoundaryConditions3D::applyTractionToRhsHexa20(bs, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+      else if (m_is_hexa27_mesh)
+        FemUtils::Gpu::BoundaryConditions3D::applyTractionToRhsHexa27(bs, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
       else
         FemUtils::Gpu::BoundaryConditions3D::applyTractionToRhsTetra4(bs, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
     }
@@ -70,6 +74,10 @@ _applyTraction(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
     else if (mesh()->dimension() == 3) {
       if (m_is_hexa8_mesh)
         ArcaneFemFunctions::BoundaryConditions3D::applyTractionToRhsHexa8(bs, node_dof, m_node_coord, rhs_values);
+      else if (m_is_hexa20_mesh)
+        ArcaneFemFunctions::BoundaryConditions3D::applyTractionToRhsHexa20(bs, node_dof, m_node_coord, rhs_values);
+      else if (m_is_hexa27_mesh)
+        ArcaneFemFunctions::BoundaryConditions3D::applyTractionToRhsHexa27(bs, node_dof, m_node_coord, rhs_values);
       else
         ArcaneFemFunctions::BoundaryConditions3D::applyTractionToRhsTetra4(bs, node_dof, m_node_coord, rhs_values);
     }

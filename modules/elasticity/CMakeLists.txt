@@ -34,6 +34,8 @@ set(MESH_FILES
   mms.quad9_n4.msh
   bar_dynamic_3D.msh
   truncated_cube.hexa.msh
+  3x3x3_cube_hexa20.msh
+  3x3x3_cube_hexa27.msh
   sphere_cut.msh
 )
 foreach (MESH_FILE IN LISTS MESH_FILES)
@@ -144,6 +146,22 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       -A,//fem/solution-comparison-file=check/bar.2D.traction.bodyforce.quad.txt
       inputs/bar.2D.traction.bodyforce.quad.arc)
 
+  arcanefem_add_seq_test(NAME Dirichlet_traction_bodyforce_quad8
+    COMMAND ./Elasticity
+    ARGS
+      -A,//meshes/mesh/filename=meshes/mms.quad8_n4.msh
+      -A,//fem/solution-comparison-file=check/quadratic-displacement.quad8.txt
+      -A,//fem/matrix-format=DOK
+      inputs/quadratic-displacement.arc)
+
+  arcanefem_add_seq_test(NAME Dirichlet_traction_bodyforce_quad9
+    COMMAND ./Elasticity
+    ARGS
+      -A,//meshes/mesh/filename=meshes/mms.quad9_n4.msh
+      -A,//fem/solution-comparison-file=check/quadratic-displacement.quad9.txt
+      -A,//fem/matrix-format=DOK
+      inputs/quadratic-displacement.arc)
+
   arcanefem_add_seq_test(NAME 2D_Dirichlet_cartesian
     COMMAND ./Elasticity
     ARGS
@@ -174,6 +192,22 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
     ARGS
       -A,//fem/solution-comparison-file=check/3D.dirichlet.traction.bodyforce.hexa.txt
       inputs/3D.dirichlet.traction.bodyforce.hexa.arc)
+
+  arcanefem_add_seq_test(NAME 3D_Dirichlet_traction_bodyforce_hexa20_dok
+    COMMAND ./Elasticity
+    ARGS
+      -A,//meshes/mesh/filename=meshes/3x3x3_cube_hexa20.msh
+      -A,//fem/solution-comparison-file=check/quadratic-displacement.hexa20.txt
+      -A,//fem/matrix-format=DOK
+      inputs/quadratic-displacement-hexa.arc)
+
+  arcanefem_add_seq_test(NAME 3D_Dirichlet_traction_bodyforce_hexa27_dok
+    COMMAND ./Elasticity
+    ARGS
+      -A,//meshes/mesh/filename=meshes/3x3x3_cube_hexa27.msh
+      -A,//fem/solution-comparison-file=check/quadratic-displacement.hexa27.txt
+      -A,//fem/matrix-format=DOK
+      inputs/quadratic-displacement-hexa.arc)
 
   arcanefem_add_seq_test(NAME 3D_Dirichlet_bodyforce_subdivider
     COMMAND ./Elasticity
@@ -417,6 +451,42 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       ${SOLVER_PETSC_DIRECT_CG}
       inputs/3D.dirichlet.traction.bodyforce.hexa.arc)
 
+  arcanefem_add_full_test(NAME 3D_Dirichlet_traction_bodyforce_hexa20_bsr_petsc-direct
+    COMMAND ./Elasticity
+    ARGS
+      -A,//meshes/mesh/filename=meshes/3x3x3_cube_hexa20.msh
+      -A,//fem/solution-comparison-file=check/quadratic-displacement.hexa20.txt
+      -A,//fem/matrix-format=BSR
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/quadratic-displacement-hexa.arc)
+
+  arcanefem_add_full_test(NAME 3D_Dirichlet_traction_bodyforce_hexa20_af-bsr_petsc-direct
+    COMMAND ./Elasticity
+    ARGS
+      -A,//meshes/mesh/filename=meshes/3x3x3_cube_hexa20.msh
+      -A,//fem/solution-comparison-file=check/quadratic-displacement.hexa20.txt
+      -A,//fem/matrix-format=AF-BSR
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/quadratic-displacement-hexa.arc)
+
+  arcanefem_add_full_test(NAME 3D_Dirichlet_traction_bodyforce_hexa27_bsr_petsc-direct
+    COMMAND ./Elasticity
+    ARGS
+      -A,//meshes/mesh/filename=meshes/3x3x3_cube_hexa27.msh
+      -A,//fem/solution-comparison-file=check/quadratic-displacement.hexa27.txt
+      -A,//fem/matrix-format=BSR
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/quadratic-displacement-hexa.arc)
+
+  arcanefem_add_full_test(NAME 3D_Dirichlet_traction_bodyforce_hexa27_af-bsr_petsc-direct
+    COMMAND ./Elasticity
+    ARGS
+      -A,//meshes/mesh/filename=meshes/3x3x3_cube_hexa27.msh
+      -A,//fem/solution-comparison-file=check/quadratic-displacement.hexa27.txt
+      -A,//fem/matrix-format=AF-BSR
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/quadratic-displacement-hexa.arc)
+
   arcanefem_add_full_test(NAME Dirichlet_traction_bodyforce_af-bsr_petsc-direct
     COMMAND ./Elasticity
     ARGS
@@ -515,7 +585,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       ${SOLVER_HYPRE_CG}
       inputs/3D.dirichlet.bodyforce.hexa.arc)
 
-  arcanefem_add_full_test(NO_GPU_MPI NAME 3D_Dirichlet_traction_bodyforce_hexa_bsr_hypre
+  arcanefem_add_full_test(NAME 3D_Dirichlet_traction_bodyforce_hexa_bsr_hypre
     COMMAND ./Elasticity
     ARGS
       -A,//fem/solution-comparison-file=check/3D.dirichlet.traction.bodyforce.hexa.txt
@@ -530,6 +600,42 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       -A,//fem/matrix-format=AF-BSR
       ${SOLVER_HYPRE_CG}
       inputs/3D.dirichlet.traction.bodyforce.hexa.arc)
+
+  arcanefem_add_full_test(NAME 3D_Dirichlet_traction_bodyforce_hexa20_bsr_hypre
+    COMMAND ./Elasticity
+    ARGS
+      -A,//meshes/mesh/filename=meshes/3x3x3_cube_hexa20.msh
+      -A,//fem/solution-comparison-file=check/quadratic-displacement.hexa20.txt
+      -A,//fem/matrix-format=BSR
+      ${SOLVER_HYPRE_CG}
+      inputs/quadratic-displacement-hexa.arc)
+
+  arcanefem_add_full_test(NAME 3D_Dirichlet_traction_bodyforce_hexa20_af-bsr_hypre
+    COMMAND ./Elasticity
+    ARGS
+      -A,//meshes/mesh/filename=meshes/3x3x3_cube_hexa20.msh
+      -A,//fem/solution-comparison-file=check/quadratic-displacement.hexa20.txt
+      -A,//fem/matrix-format=AF-BSR
+      ${SOLVER_HYPRE_CG}
+      inputs/quadratic-displacement-hexa.arc)
+
+  arcanefem_add_full_test(NAME 3D_Dirichlet_traction_bodyforce_hexa27_bsr_hypre
+    COMMAND ./Elasticity
+    ARGS
+      -A,//meshes/mesh/filename=meshes/3x3x3_cube_hexa27.msh
+      -A,//fem/solution-comparison-file=check/quadratic-displacement.hexa27.txt
+      -A,//fem/matrix-format=BSR
+      ${SOLVER_HYPRE_CG}
+      inputs/quadratic-displacement-hexa.arc)
+
+  arcanefem_add_full_test(NAME 3D_Dirichlet_traction_bodyforce_hexa27_af-bsr_hypre
+    COMMAND ./Elasticity
+    ARGS
+      -A,//meshes/mesh/filename=meshes/3x3x3_cube_hexa27.msh
+      -A,//fem/solution-comparison-file=check/quadratic-displacement.hexa27.txt
+      -A,//fem/matrix-format=AF-BSR
+      ${SOLVER_HYPRE_CG}
+      inputs/quadratic-displacement-hexa.arc)
 
   arcanefem_add_full_test(NAME 3D_Dirichlet_bodyforce_hexa_af-bsr_hypre
     COMMAND ./Elasticity
