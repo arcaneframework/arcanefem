@@ -515,7 +515,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       ${SOLVER_HYPRE_CG}
       inputs/3D.dirichlet.bodyforce.hexa.arc)
 
-  arcanefem_add_full_test(NAME 3D_Dirichlet_traction_bodyforce_hexa_bsr_hypre
+  arcanefem_add_full_test(NO_GPU_MPI NAME 3D_Dirichlet_traction_bodyforce_hexa_bsr_hypre
     COMMAND ./Elasticity
     ARGS
       -A,//fem/solution-comparison-file=check/3D.dirichlet.traction.bodyforce.hexa.txt
