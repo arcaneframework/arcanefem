@@ -918,6 +918,14 @@ class BoundaryConditions2D
                                       const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
                                       IMesh* mesh, Accelerator::RunQueue* queue);
 
+  static void applyBodyForceToRhsQuad8(Real3 body_force, const FemDoFsOnNodes& dofs_on_nodes,
+                                      const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                      IMesh* mesh, Accelerator::RunQueue* queue);
+
+  static void applyBodyForceToRhsQuad9(Real3 body_force, const FemDoFsOnNodes& dofs_on_nodes,
+                                      const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                      IMesh* mesh, Accelerator::RunQueue* queue);
+
   /*---------------------------------------------------------------------------*/
   /**
    * @brief Applies a constant source term to the RHS vector.
@@ -976,6 +984,14 @@ class BoundaryConditions2D
                                     IMesh* mesh, Accelerator::RunQueue* queue);
 
   static void applyTractionToRhsQuad4(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
+                                    const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                    IMesh* mesh, Accelerator::RunQueue* queue);
+
+  static void applyTractionToRhsQuad8(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
+                                    const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                    IMesh* mesh, Accelerator::RunQueue* queue);
+
+  static void applyTractionToRhsQuad9(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
                                     IMesh* mesh, Accelerator::RunQueue* queue);
 };

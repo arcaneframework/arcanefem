@@ -64,6 +64,76 @@ applyBodyForceToRhsQuad4(Real3 body_force, IMesh* mesh, const IndexedNodeDoFConn
 /*---------------------------------------------------------------------------*/
 /*---------------------------------------------------------------------------*/
 
+void ArcaneFemFunctions::BoundaryConditions2D::
+applyBodyForceToRhsQuad8(Real3 body_force, IMesh* mesh, const IndexedNodeDoFConnectivityView& node_dof,
+                         const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values)
+{
+  ENUMERATE_ (Cell, icell, mesh->allCells()) {
+    const Cell cell = *icell;
+    // Integrate ∫ Nᵢ dΩ with 3×3 Gauss quadrature.
+    constexpr Real gauss_points[3][2] = {
+      { -0.77459666924148337704, 5.0 / 9.0 },
+      { 0.0, 8.0 / 9.0 },
+      { 0.77459666924148337704, 5.0 / 9.0 }
+    };
+    RealVector<8> nodal_weights;
+    for (const auto& [xi, weight_xi] : gauss_points) {
+      for (const auto& [eta, weight_eta] : gauss_points) {
+        const auto shape_values = Arcane::FemUtils::ShapeFunctions::computeShapeFunctionsQuad8(xi, eta);
+        const auto gp_info = ArcaneFemFunctions::FeOperation2D::computeGradientsAndJacobianQuad8(cell, node_coord, xi, eta);
+        const Real integration_weight = weight_xi * weight_eta * gp_info.det_j;
+        nodal_weights += shape_values * integration_weight;
+      }
+    }
+    for (Int32 i = 0; i < 8; ++i) {
+      const Node node = cell.node(i);
+      if (node.isOwn()) {
+        const Real weight = nodal_weights(i);
+        rhs_values[node_dof.dofId(node, 0)] += body_force.x * weight;
+        rhs_values[node_dof.dofId(node, 1)] += body_force.y * weight;
+      }
+    }
+  }
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void ArcaneFemFunctions::BoundaryConditions2D::
+applyBodyForceToRhsQuad9(Real3 body_force, IMesh* mesh, const IndexedNodeDoFConnectivityView& node_dof,
+                         const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values)
+{
+  ENUMERATE_ (Cell, icell, mesh->allCells()) {
+    const Cell cell = *icell;
+    // Integrate ∫ Nᵢ dΩ with 3×3 Gauss quadrature.
+    constexpr Real gauss_points[3][2] = {
+      { -0.77459666924148337704, 5.0 / 9.0 },
+      { 0.0, 8.0 / 9.0 },
+      { 0.77459666924148337704, 5.0 / 9.0 }
+    };
+    RealVector<9> nodal_weights;
+    for (const auto& [xi, weight_xi] : gauss_points) {
+      for (const auto& [eta, weight_eta] : gauss_points) {
+        const auto shape_values = Arcane::FemUtils::ShapeFunctions::computeShapeFunctionsQuad9(xi, eta);
+        const auto gp_info = ArcaneFemFunctions::FeOperation2D::computeGradientsAndJacobianQuad9(cell, node_coord, xi, eta);
+        const Real integration_weight = weight_xi * weight_eta * gp_info.det_j;
+        nodal_weights += shape_values * integration_weight;
+      }
+    }
+    for (Int32 i = 0; i < 9; ++i) {
+      const Node node = cell.node(i);
+      if (node.isOwn()) {
+        const Real weight = nodal_weights(i);
+        rhs_values[node_dof.dofId(node, 0)] += body_force.x * weight;
+        rhs_values[node_dof.dofId(node, 1)] += body_force.y * weight;
+      }
+    }
+  }
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
 /**
  * @brief Applies a constant source term to the RHS vector.
  *
@@ -836,6 +906,80 @@ applyTractionToRhsQuad4(BC::ITractionBoundaryCondition* bs,
       }
     }
   }
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+static void
+_applyTractionToRhsLine3(BC::ITractionBoundaryCondition* bs,
+                       const IndexedNodeDoFConnectivityView& node_dof,
+                       const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values)
+{
+  ARCANE_CHECK_PTR(bs);
+
+  const auto values = bs->getValue();
+  Real3 traction;
+  bool has_traction = false;
+  for (Int32 component = 0; component < 2; ++component) {
+    if (component >= values.size())
+      break;
+    if (values[component] != "NULL") {
+      traction[component] = std::stod(values[component].localstr());
+      has_traction = true;
+    }
+  }
+  if (!has_traction)
+    return;
+
+  constexpr Real gauss_points[3][2] = {
+    { -0.77459666924148337704, 5.0 / 9.0 },
+    { 0.0, 8.0 / 9.0 },
+    { 0.77459666924148337704, 5.0 / 9.0 }
+  };
+  const FaceGroup group = bs->getSurface();
+  ENUMERATE_ (Face, iface, group) {
+    const Face face = *iface;
+    if (face.nbNode() != 3)
+      ARCANE_FATAL("Expected a Line3 face for quadratic quadrilateral traction assembly, got '{0}' nodes", face.nbNode());
+
+    const Node nodes[3] = { face.node(0), face.node(1), face.node(2) };
+    const Real3 p0 = node_coord[nodes[0]];
+    const Real3 p1 = node_coord[nodes[1]];
+    const Real3 pm = node_coord[nodes[2]];
+    RealVector<3> nodal_weights;
+
+    // Integrate t Nᵢ on the quadratic edge. The Jacobian is |∂x/∂ξ|.
+    for (const auto& [xi, weight] : gauss_points) {
+      const Real3 tangent = (xi - 0.5) * p0 + (xi + 0.5) * p1 - (2.0 * xi) * pm;
+      const auto shape_values = ShapeFunctions::computeShapeFunctionsLine3(xi);
+      nodal_weights += shape_values * (weight * tangent.normL2());
+    }
+
+    for (Int32 i = 0; i < 3; ++i) {
+      const Node node = nodes[i];
+      if (node.isOwn()) {
+        const Real weight = nodal_weights(i);
+        rhs_values[node_dof.dofId(node, 0)] += traction.x * weight;
+        rhs_values[node_dof.dofId(node, 1)] += traction.y * weight;
+      }
+    }
+  }
+}
+
+void ArcaneFemFunctions::BoundaryConditions2D::
+applyTractionToRhsQuad8(BC::ITractionBoundaryCondition* bs,
+                       const IndexedNodeDoFConnectivityView& node_dof,
+                       const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values)
+{
+  _applyTractionToRhsLine3(bs, node_dof, node_coord, rhs_values);
+}
+
+void ArcaneFemFunctions::BoundaryConditions2D::
+applyTractionToRhsQuad9(BC::ITractionBoundaryCondition* bs,
+                       const IndexedNodeDoFConnectivityView& node_dof,
+                       const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values)
+{
+  _applyTractionToRhsLine3(bs, node_dof, node_coord, rhs_values);
 }
 
 /*---------------------------------------------------------------------------*/
