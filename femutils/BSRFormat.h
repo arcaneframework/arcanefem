@@ -283,24 +283,28 @@ assembleBilinearOrderedPerBlock(Function compute_element_matrix)
 
     auto cur_row_node_idx = 0;
     for (NodeLocalId row_node_lid : cell_node_cv.nodes(cell)) {
+      if (!nodes_infos.isOwn(row_node_lid)){
+        ++cur_row_node_idx;
+        continue;
+      }
       auto cur_col_node_idx = 0;
+      const auto iter_begin = in_row_index[row_node_lid];
+      const auto iter_end = (row_node_lid == matrix_nb_row - 1) ? matrix_nb_column : in_row_index[row_node_lid + 1];
       for (NodeLocalId col_node_lid : cell_node_cv.nodes(cell)) {
-        if (nodes_infos.isOwn(row_node_lid)) {
-          auto begin = in_row_index[row_node_lid];
-          auto end = (row_node_lid == matrix_nb_row - 1) ? matrix_nb_column : in_row_index[row_node_lid + 1];
-          while (begin < end) {
-            if (in_columns[begin] == col_node_lid) {
-              auto block_start = begin * matrix_nb_block_sq;
-              for (auto i = 0; i < matrix_nb_block; ++i) {
-                for (auto j = 0; j < matrix_nb_block; ++j) {
-                  double value = element_matrix(matrix_nb_block * cur_row_node_idx + i, matrix_nb_block * cur_col_node_idx + j);
-                  Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_values[block_start + (i * matrix_nb_block + j)], value);
-                }
+        auto begin = iter_begin;
+        while (begin < iter_end) {
+          if (in_columns[begin] == col_node_lid) {
+            auto block_start = begin * matrix_nb_block_sq;
+            for (auto i = 0; i < matrix_nb_block; ++i) {
+              for (auto j = 0; j < matrix_nb_block; ++j) {
+                double value = element_matrix(matrix_nb_block * cur_row_node_idx + i, matrix_nb_block * cur_col_node_idx + j);
+                Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_values[block_start + (i * matrix_nb_block + j)], value);
               }
-              break;
             }
-            ++begin;
+            // There is only corresponding column so if we have found it we can break.
+            break;
           }
+          ++begin;
         }
         ++cur_col_node_idx;
       }
@@ -340,28 +344,35 @@ assembleBilinearOrderedPerRow(Function compute_element_matrix)
 
     auto cur_row_node_idx = 0;
     for (NodeLocalId row_node_lid : cell_node_cv.nodes(cell)) {
+      if (!nodes_infos.isOwn(row_node_lid)) {
+        ++cur_row_node_idx;
+        continue;
+      }
       auto cur_col_node_idx = 0;
+
+      const auto iter_begin = in_row_index[row_node_lid];
+      const auto iter_end = (row_node_lid == matrix_nb_row - 1) ? matrix_nb_column : in_row_index[row_node_lid + 1];
+      const auto g_block_start = in_row_index[row_node_lid] * matrix_nb_block_sq;
+
       for (NodeLocalId col_node_lid : cell_node_cv.nodes(cell)) {
-        if (nodes_infos.isOwn(row_node_lid)) {
 
-          auto g_block_start = in_row_index[row_node_lid] * matrix_nb_block_sq;
-          auto begin = in_row_index[row_node_lid];
-          auto end = (row_node_lid == matrix_nb_row - 1) ? matrix_nb_column : in_row_index[row_node_lid + 1];
+        auto begin = iter_begin;
 
-          auto x = 0;
-          while (begin < end) {
-            if (in_columns[begin] == col_node_lid) {
-              for (auto i = 0; i < matrix_nb_block; ++i) {
-                for (auto j = 0; j < matrix_nb_block; ++j) {
-                  double value = element_matrix(matrix_nb_block * cur_row_node_idx + i, matrix_nb_block * cur_col_node_idx + j);
-                  auto l_block_start = g_block_start + (matrix_nb_block * (x + i * in_nz_per_row[row_node_lid]));
-                  Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_values[l_block_start + j], value);
-                }
+        auto x = 0;
+        while (begin < iter_end) {
+          if (in_columns[begin] == col_node_lid) {
+            for (auto i = 0; i < matrix_nb_block; ++i) {
+              for (auto j = 0; j < matrix_nb_block; ++j) {
+                double value = element_matrix(matrix_nb_block * cur_row_node_idx + i, matrix_nb_block * cur_col_node_idx + j);
+                auto l_block_start = g_block_start + (matrix_nb_block * (x + i * in_nz_per_row[row_node_lid]));
+                Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_values[l_block_start + j], value);
               }
             }
-            ++begin;
-            ++x;
+            // There is only corresponding column so if we have found it we can break.
+            break;
           }
+          ++begin;
+          ++x;
         }
         ++cur_col_node_idx;
       }
@@ -457,6 +468,7 @@ assembleBilinearOrderedPerBlockAtomicFree(Function compute_element_vectors)
                   inout_values[block_start + (i * matrix_nb_block + j)] += value;
                 }
               }
+              // There is only corresponding column so if we have found it we can break.
               break;
             }
             ++begin;
@@ -525,6 +537,7 @@ assembleBilinearOrderedPerRowAtomicFree(Function compute_element_vectors)
                 inout_values[l_block_start + j] += value;
               }
             }
+            // There is only corresponding column so if we have found it we can break.
             break;
           }
           ++begin;
