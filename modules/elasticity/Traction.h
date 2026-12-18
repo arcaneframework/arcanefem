@@ -40,6 +40,10 @@ _applyTraction(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
       if (mesh()->dimension() == 2) {
         if (m_is_quad4_mesh)
           FemUtils::Gpu::BoundaryConditions2D::applyTractionToRhsQuad4(bs, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+        else if (m_is_quad8_mesh)
+          FemUtils::Gpu::BoundaryConditions2D::applyTractionToRhsQuad8(bs, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+        else if (m_is_quad9_mesh)
+          FemUtils::Gpu::BoundaryConditions2D::applyTractionToRhsQuad9(bs, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
         else
           FemUtils::Gpu::BoundaryConditions2D::applyTractionToRhsTria3(bs, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
       }
@@ -56,6 +60,10 @@ _applyTraction(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
     if (mesh()->dimension() == 2) {
       if (m_is_quad4_mesh)
         ArcaneFemFunctions::BoundaryConditions2D::applyTractionToRhsQuad4(bs, node_dof, m_node_coord, rhs_values);
+      else if (m_is_quad8_mesh)
+        ArcaneFemFunctions::BoundaryConditions2D::applyTractionToRhsQuad8(bs, node_dof, m_node_coord, rhs_values);
+      else if (m_is_quad9_mesh)
+        ArcaneFemFunctions::BoundaryConditions2D::applyTractionToRhsQuad9(bs, node_dof, m_node_coord, rhs_values);
       else
         ArcaneFemFunctions::BoundaryConditions2D::applyTractionToRhsTria3(bs, node_dof, m_node_coord, rhs_values);
     }
