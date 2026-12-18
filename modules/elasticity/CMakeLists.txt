@@ -144,6 +144,22 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       -A,//fem/solution-comparison-file=check/bar.2D.traction.bodyforce.quad.txt
       inputs/bar.2D.traction.bodyforce.quad.arc)
 
+  arcanefem_add_seq_test(NAME Dirichlet_traction_bodyforce_quad8
+    COMMAND ./Elasticity
+    ARGS
+      -A,//meshes/mesh/filename=meshes/mms.quad8_n4.msh
+      -A,//fem/solution-comparison-file=check/quadratic-displacement.quad8.txt
+      -A,//fem/matrix-format=DOK
+      inputs/quadratic-displacement.arc)
+
+  arcanefem_add_seq_test(NAME Dirichlet_traction_bodyforce_quad9
+    COMMAND ./Elasticity
+    ARGS
+      -A,//meshes/mesh/filename=meshes/mms.quad9_n4.msh
+      -A,//fem/solution-comparison-file=check/quadratic-displacement.quad9.txt
+      -A,//fem/matrix-format=DOK
+      inputs/quadratic-displacement.arc)
+
   arcanefem_add_seq_test(NAME 2D_Dirichlet_cartesian
     COMMAND ./Elasticity
     ARGS
