@@ -492,11 +492,12 @@ assembleBilinearOrderedPerRowAtomicFree(Function compute_element_vectors)
   auto inout_values = viewInOut(command, m_bsr_matrix._values());
   auto in_nz_per_row = viewIn(command, m_bsr_matrix._nbNonZeroPerRows());
 
-  command << RUNCOMMAND_ENUMERATE(Node, row_node, m_mesh->allNodes())
+  command << RUNCOMMAND_ENUMERATE(Node, row_node, m_mesh->ownNodes())
   {
     for (auto cell : node_cell_cv.cells(row_node)) {
       Int32 cur_row_node_idx = -1;
       Int32 node_count = cell_node_cv.nbNode(cell);
+      // Find the index of the node in cell numbering.
       for (Int32 i = 0; i < node_count; ++i) {
         if (row_node == cell_node_cv.nodeId(cell, i)) {
           cur_row_node_idx = i;
@@ -504,34 +505,32 @@ assembleBilinearOrderedPerRowAtomicFree(Function compute_element_vectors)
         }
       }
 
-      if (cur_row_node_idx == -1) continue;
-
       auto element_vector = compute_element_vectors(cell, cur_row_node_idx);
 
+      const auto g_block_start = in_row_index[row_node] * matrix_nb_block_sq;
+      const auto iter_begin = in_row_index[row_node];
+      const auto iter_end = (row_node == matrix_nb_row - 1) ? matrix_nb_column : in_row_index[row_node + 1];
+      const Int32 nb_non_zero_in_row = in_nz_per_row[row_node];
       auto cur_col_node_idx = 0;
       for (NodeLocalId col_node_lid : cell_node_cv.nodes(cell)) {
-        if (nodes_infos.isOwn(row_node)) {
+        auto begin = iter_begin;
 
-          auto g_block_start = in_row_index[row_node] * matrix_nb_block_sq;
-          auto begin = in_row_index[row_node];
-          auto end = (row_node == matrix_nb_row - 1) ? matrix_nb_column : in_row_index[row_node + 1];
-
-          auto x = 0;
-          while (begin < end) {
-            if (in_columns[begin] == col_node_lid) {
-              for (auto i = 0; i < matrix_nb_block; ++i) {
-                for (auto j = 0; j < matrix_nb_block; ++j) {
-                  double value = element_vector(i, matrix_nb_block * cur_col_node_idx + j);
-                  auto l_block_start = g_block_start + (matrix_nb_block * (x + i * in_nz_per_row[row_node]));
-                  inout_values[l_block_start + j] += value;
-                }
+        auto x = 0;
+        while (begin < iter_end) {
+          if (in_columns[begin] == col_node_lid) {
+            for (auto i = 0; i < matrix_nb_block; ++i) {
+              auto l_block_start = g_block_start + (matrix_nb_block * (x + i * nb_non_zero_in_row));
+              for (auto j = 0; j < matrix_nb_block; ++j) {
+                double value = element_vector(i, matrix_nb_block * cur_col_node_idx + j);
+                inout_values[l_block_start + j] += value;
               }
             }
-            ++begin;
-            ++x;
+            break;
           }
-          ++cur_col_node_idx;
+          ++begin;
+          ++x;
         }
+        ++cur_col_node_idx;
       }
     };
   };
