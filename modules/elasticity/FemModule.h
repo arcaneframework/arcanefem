@@ -106,6 +106,8 @@ class FemModuleElasticity
   bool m_is_quad8_mesh = false;
   bool m_is_quad9_mesh = false;
   bool m_is_hexa8_mesh = false;
+  bool m_is_hexa20_mesh = false;
+  bool m_is_hexa27_mesh = false;
 
   NumArray<Real, MDDim2> m_near_null_space_vectors;
 
@@ -128,6 +130,8 @@ class FemModuleElasticity
   RealMatrix<16, 16> _computeElementMatrixQuad8(Cell cell);
   RealMatrix<18, 18> _computeElementMatrixQuad9(Cell cell);
   RealMatrix<24, 24> _computeElementMatrixHexa8(Cell cell);
+  RealMatrix<60, 60> _computeElementMatrixHexa20(Cell cell);
+  RealMatrix<81, 81> _computeElementMatrixHexa27(Cell cell);
 
   template <int N>
   void _assembleBilinearOperatorCpu(const std::function<RealMatrix<N, N>(const Cell&)>& compute_element_matrix);

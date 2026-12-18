@@ -189,6 +189,8 @@ _getMaterialParameters()
   m_is_quad8_mesh = dimension == 2 && nb_node == 8;
   m_is_quad9_mesh = dimension == 2 && nb_node == 9;
   m_is_hexa8_mesh = dimension == 3 && nb_node == 8;
+  m_is_hexa20_mesh = dimension == 3 && nb_node == 20;
+  m_is_hexa27_mesh = dimension == 3 && nb_node == 27;
 
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(),"get-material-params", elapsedTime);
@@ -325,6 +327,10 @@ _assembleBilinearOperator()
     if (mesh()->dimension() == 3) {
       if (m_is_hexa8_mesh)
         m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixHexa8Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy); });
+      else if (m_is_hexa20_mesh)
+        m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixHexa20Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy); });
+      else if (m_is_hexa27_mesh)
+        m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixHexa27Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy); });
       else
         m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixTetra4Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy); });
     }
@@ -352,6 +358,10 @@ _assembleBilinearOperator()
     if (mesh()->dimension() == 3) {
       if (m_is_hexa8_mesh)
         m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorHexa8Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy, node_lid); });
+      else if (m_is_hexa20_mesh)
+        m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorHexa20Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy, node_lid); });
+      else if (m_is_hexa27_mesh)
+        m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorHexa27Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy, node_lid); });
       else
         m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorTetra4Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy, node_lid); });
     }
@@ -375,6 +385,12 @@ _assembleBilinearOperator()
     if (mesh()->dimension() == 3) {
       if (m_is_hexa8_mesh) {
         _assembleBilinearOperatorCpu<24>([this](const Cell& cell) { return _computeElementMatrixHexa8(cell); });
+      }
+      else if (m_is_hexa20_mesh) {
+        _assembleBilinearOperatorCpu<60>([this](const Cell& cell) { return _computeElementMatrixHexa20(cell); });
+      }
+      else if (m_is_hexa27_mesh) {
+        _assembleBilinearOperatorCpu<81>([this](const Cell& cell) { return _computeElementMatrixHexa27(cell); });
       }
       else {
         _assembleBilinearOperatorCpu<12>([this](const Cell& cell) { return _computeElementMatrixTetra4(cell); });
