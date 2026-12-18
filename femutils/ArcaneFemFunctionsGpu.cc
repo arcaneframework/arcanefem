@@ -1738,6 +1738,106 @@ applyBodyForceToRhsHexa8(Real3 body_force, const FemDoFsOnNodes& dofs_on_nodes,
 /*---------------------------------------------------------------------------*/
 
 void BoundaryConditions3D::
+applyBodyForceToRhsHexa20(Real3 body_force, const FemDoFsOnNodes& dofs_on_nodes,
+                         const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                         IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
+  const UnstructuredMeshConnectivityView connectivity_view(mesh);
+  const auto cell_node = connectivity_view.cellNode();
+  const NodeInfoListView nodes_info(mesh->nodeFamily());
+  const auto node_dof = dofs_on_nodes.nodeDoFConnectivityView();
+  auto command = makeCommand(queue);
+  auto in_node_coord = viewIn(command, node_coord);
+  auto inout_rhs = viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(CellLocalId, cell_lid, mesh->allCells())
+  {
+    // Integrate ∫ Nᵢ dΩ with 3×3×3 Gauss quadrature.
+    constexpr Real gauss_points[3][2] = {
+      { -0.77459666924148337704, 5.0 / 9.0 },
+      { 0.0, 8.0 / 9.0 },
+      { 0.77459666924148337704, 5.0 / 9.0 }
+    };
+    RealVector<20> nodal_weights;
+    for (const auto& [xi, weight_xi] : gauss_points) {
+      for (const auto& [eta, weight_eta] : gauss_points) {
+        for (const auto& [zeta, weight_zeta] : gauss_points) {
+          const auto shape_values = ShapeFunctions::computeShapeFunctionsHexa20(xi, eta, zeta);
+          const auto gp_info = FeOperation3D::computeGradientsAndJacobianHexa20Gpu(cell_lid, cell_node, in_node_coord, xi, eta, zeta);
+          const Real integration_weight = weight_xi * weight_eta * weight_zeta * gp_info.det_j;
+          nodal_weights += shape_values * integration_weight;
+        }
+      }
+    }
+    for (Int32 i = 0; i < 20; ++i) {
+      const NodeLocalId node = cell_node.nodeId(cell_lid, i);
+      if (nodes_info.isOwn(node)) {
+        const Real weight = nodal_weights(i);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 0)], body_force.x * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 1)], body_force.y * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 2)], body_force.z * weight);
+      }
+    }
+  };
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void BoundaryConditions3D::
+applyBodyForceToRhsHexa27(Real3 body_force, const FemDoFsOnNodes& dofs_on_nodes,
+                         const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                         IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
+  const UnstructuredMeshConnectivityView connectivity_view(mesh);
+  const auto cell_node = connectivity_view.cellNode();
+  const NodeInfoListView nodes_info(mesh->nodeFamily());
+  const auto node_dof = dofs_on_nodes.nodeDoFConnectivityView();
+  auto command = makeCommand(queue);
+  auto in_node_coord = viewIn(command, node_coord);
+  auto inout_rhs = viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(CellLocalId, cell_lid, mesh->allCells())
+  {
+    // Integrate ∫ Nᵢ dΩ with 3×3×3 Gauss quadrature.
+    constexpr Real gauss_points[3][2] = {
+      { -0.77459666924148337704, 5.0 / 9.0 },
+      { 0.0, 8.0 / 9.0 },
+      { 0.77459666924148337704, 5.0 / 9.0 }
+    };
+    RealVector<27> nodal_weights;
+    for (const auto& [xi, weight_xi] : gauss_points) {
+      for (const auto& [eta, weight_eta] : gauss_points) {
+        for (const auto& [zeta, weight_zeta] : gauss_points) {
+          const auto shape_values = ShapeFunctions::computeShapeFunctionsHexa27(xi, eta, zeta);
+          const auto gp_info = FeOperation3D::computeGradientsAndJacobianHexa27Gpu(cell_lid, cell_node, in_node_coord, xi, eta, zeta);
+          const Real integration_weight = weight_xi * weight_eta * weight_zeta * gp_info.det_j;
+          nodal_weights += shape_values * integration_weight;
+        }
+      }
+    }
+    for (Int32 i = 0; i < 27; ++i) {
+      const NodeLocalId node = cell_node.nodeId(cell_lid, i);
+      if (nodes_info.isOwn(node)) {
+        const Real weight = nodal_weights(i);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 0)], body_force.x * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 1)], body_force.y * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 2)], body_force.z * weight);
+      }
+    }
+  };
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void BoundaryConditions3D::
 applyTractionToRhsTetra4(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
                         const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
                         IMesh* mesh, RunQueue* queue)
@@ -1820,6 +1920,138 @@ applyTractionToRhsHexa8(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes
     }
 
     for (Int32 i = 0; i < 4; ++i) {
+      const NodeLocalId node = face_node.nodeId(face_lid, i);
+      if (nodes_info.isOwn(node)) {
+        const Real weight = nodal_weights(i);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 0)], traction.x * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 1)], traction.y * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 2)], traction.z * weight);
+      }
+    }
+  };
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void BoundaryConditions3D::
+applyTractionToRhsHexa20(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
+                       const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                       IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(bs);
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
+  Real3 traction;
+  if (!readTraction(bs, 3, traction))
+    return;
+
+  const FaceGroup group = bs->getSurface();
+  const UnstructuredMeshConnectivityView connectivity_view(mesh);
+  const auto face_node = connectivity_view.faceNode();
+  const NodeInfoListView nodes_info(mesh->nodeFamily());
+  const auto node_dof = dofs_on_nodes.nodeDoFConnectivityView();
+  auto command = makeCommand(queue);
+  auto in_node_coord = viewIn(command, node_coord);
+  auto inout_rhs = viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(FaceLocalId, face_lid, group)
+  {
+    constexpr Real gauss_points[3][2] = {
+      { -0.77459666924148337704, 5.0 / 9.0 },
+      { 0.0, 8.0 / 9.0 },
+      { 0.77459666924148337704, 5.0 / 9.0 }
+    };
+    Real3 coords[8];
+    for (Int32 i = 0; i < 8; ++i)
+      coords[i] = in_node_coord[face_node.nodeId(face_lid, i)];
+
+    // Integrate t Nᵢ on the quadratic face using |∂x/∂ξ × ∂x/∂η|.
+    RealVector<8> nodal_weights;
+    for (const auto& [xi, weight_xi] : gauss_points) {
+      for (const auto& [eta, weight_eta] : gauss_points) {
+        const auto shape_values = ShapeFunctions::computeShapeFunctionsQuad8(xi, eta);
+        const auto gradients = ShapeFunctions::computeReferenceGradientsQuad8(xi, eta);
+        Real3 tangent_xi;
+        Real3 tangent_eta;
+        for (Int32 i = 0; i < 8; ++i) {
+          tangent_xi += gradients.dN_dxi[i] * coords[i];
+          tangent_eta += gradients.dN_deta[i] * coords[i];
+        }
+        const Real surface_jacobian = math::cross(tangent_xi, tangent_eta).normL2();
+        const Real integration_weight = weight_xi * weight_eta * surface_jacobian;
+        nodal_weights += shape_values * integration_weight;
+      }
+    }
+
+    for (Int32 i = 0; i < 8; ++i) {
+      const NodeLocalId node = face_node.nodeId(face_lid, i);
+      if (nodes_info.isOwn(node)) {
+        const Real weight = nodal_weights(i);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 0)], traction.x * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 1)], traction.y * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 2)], traction.z * weight);
+      }
+    }
+  };
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void BoundaryConditions3D::
+applyTractionToRhsHexa27(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
+                       const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                       IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(bs);
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
+  Real3 traction;
+  if (!readTraction(bs, 3, traction))
+    return;
+
+  const FaceGroup group = bs->getSurface();
+  const UnstructuredMeshConnectivityView connectivity_view(mesh);
+  const auto face_node = connectivity_view.faceNode();
+  const NodeInfoListView nodes_info(mesh->nodeFamily());
+  const auto node_dof = dofs_on_nodes.nodeDoFConnectivityView();
+  auto command = makeCommand(queue);
+  auto in_node_coord = viewIn(command, node_coord);
+  auto inout_rhs = viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(FaceLocalId, face_lid, group)
+  {
+    constexpr Real gauss_points[3][2] = {
+      { -0.77459666924148337704, 5.0 / 9.0 },
+      { 0.0, 8.0 / 9.0 },
+      { 0.77459666924148337704, 5.0 / 9.0 }
+    };
+    Real3 coords[9];
+    for (Int32 i = 0; i < 9; ++i)
+      coords[i] = in_node_coord[face_node.nodeId(face_lid, i)];
+
+    // Integrate t Nᵢ on the quadratic face using |∂x/∂ξ × ∂x/∂η|.
+    RealVector<9> nodal_weights;
+    for (const auto& [xi, weight_xi] : gauss_points) {
+      for (const auto& [eta, weight_eta] : gauss_points) {
+        const auto shape_values = ShapeFunctions::computeShapeFunctionsQuad9(xi, eta);
+        const auto gradients = ShapeFunctions::computeReferenceGradientsQuad9(xi, eta);
+        Real3 tangent_xi;
+        Real3 tangent_eta;
+        for (Int32 i = 0; i < 9; ++i) {
+          tangent_xi += gradients.dN_dxi[i] * coords[i];
+          tangent_eta += gradients.dN_deta[i] * coords[i];
+        }
+        const Real surface_jacobian = math::cross(tangent_xi, tangent_eta).normL2();
+        const Real integration_weight = weight_xi * weight_eta * surface_jacobian;
+        nodal_weights += shape_values * integration_weight;
+      }
+    }
+
+    for (Int32 i = 0; i < 9; ++i) {
       const NodeLocalId node = face_node.nodeId(face_lid, i);
       if (nodes_info.isOwn(node)) {
         const Real weight = nodal_weights(i);
