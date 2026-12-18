@@ -52,6 +52,10 @@ _applyBodyForce(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityVie
     if (dimension == 2) {
       if (m_is_quad4_mesh)
         FemUtils::Gpu::BoundaryConditions2D::applyBodyForceToRhsQuad4(body_force, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+      else if (m_is_quad8_mesh)
+        FemUtils::Gpu::BoundaryConditions2D::applyBodyForceToRhsQuad8(body_force, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+      else if (m_is_quad9_mesh)
+        FemUtils::Gpu::BoundaryConditions2D::applyBodyForceToRhsQuad9(body_force, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
       else
         FemUtils::Gpu::BoundaryConditions2D::applyBodyForceToRhsTria3(body_force, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
     }
@@ -66,6 +70,10 @@ _applyBodyForce(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityVie
   if (dimension == 2) {
     if (m_is_quad4_mesh)
       ArcaneFemFunctions::BoundaryConditions2D::applyBodyForceToRhsQuad4(body_force, mesh(), node_dof, m_node_coord, rhs_values);
+    else if (m_is_quad8_mesh)
+      ArcaneFemFunctions::BoundaryConditions2D::applyBodyForceToRhsQuad8(body_force, mesh(), node_dof, m_node_coord, rhs_values);
+    else if (m_is_quad9_mesh)
+      ArcaneFemFunctions::BoundaryConditions2D::applyBodyForceToRhsQuad9(body_force, mesh(), node_dof, m_node_coord, rhs_values);
     else
       ArcaneFemFunctions::BoundaryConditions2D::applyBodyForceToRhsTria3(body_force, mesh(), node_dof, m_node_coord, rhs_values);
   }

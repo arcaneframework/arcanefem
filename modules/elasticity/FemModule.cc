@@ -181,14 +181,14 @@ _getMaterialParameters()
   m_use_rigid_body_near_null_space = options()->linearSystem()->amgNearNullSpace();
   m_petsc_flags = options()->petscFlags();
 
-  // Check if the mesh is a quad or hex mesh by examining the number of nodes in the first cell
+  // Select the element formulation from the number of nodes in the first cell.
   UnstructuredMeshConnectivityView connectivity(mesh());
   const Int32 nb_node = connectivity.cellNode().nbNode(CellLocalId(0));
-
-  if (mesh()->dimension() == 2)
-    m_is_quad4_mesh = (nb_node == 4);
-  else if (mesh()->dimension() == 3)
-    m_is_hexa8_mesh = (nb_node == 8);
+  const Int32 dimension = mesh()->dimension();
+  m_is_quad4_mesh = dimension == 2 && nb_node == 4;
+  m_is_quad8_mesh = dimension == 2 && nb_node == 8;
+  m_is_quad9_mesh = dimension == 2 && nb_node == 9;
+  m_is_hexa8_mesh = dimension == 3 && nb_node == 8;
 
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(),"get-material-params", elapsedTime);
@@ -315,6 +315,10 @@ _assembleBilinearOperator()
     if (mesh()->dimension() == 2) {
       if (m_is_quad4_mesh)
         m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixQuad4Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy); });
+      else if (m_is_quad8_mesh)
+        m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixQuad8Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy); });
+      else if (m_is_quad9_mesh)
+        m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixQuad9Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy); });
       else
         m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixTria3Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy); });
     }
@@ -338,6 +342,10 @@ _assembleBilinearOperator()
     if (mesh()->dimension() == 2) {
       if (m_is_quad4_mesh)
         m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorQuad4Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy, node_lid); });
+      else if (m_is_quad8_mesh)
+        m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorQuad8Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy, node_lid); });
+      else if (m_is_quad9_mesh)
+        m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorQuad9Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy, node_lid); });
       else
         m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorTria3Gpu(cell_lid, cn_cv, in_node_coord, lambda_copy, mu_copy, node_lid); });
     }
@@ -353,6 +361,12 @@ _assembleBilinearOperator()
     if (mesh()->dimension() == 2) {
       if (m_is_quad4_mesh) {
         _assembleBilinearOperatorCpu<8>([this](const Cell& cell) { return _computeElementMatrixQuad4(cell); });
+      }
+      else if (m_is_quad8_mesh) {
+        _assembleBilinearOperatorCpu<16>([this](const Cell& cell) { return _computeElementMatrixQuad8(cell); });
+      }
+      else if (m_is_quad9_mesh) {
+        _assembleBilinearOperatorCpu<18>([this](const Cell& cell) { return _computeElementMatrixQuad9(cell); });
       }
       else {
         _assembleBilinearOperatorCpu<6>([this](const Cell& cell) { return _computeElementMatrixTria3(cell); });

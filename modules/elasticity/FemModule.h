@@ -103,6 +103,8 @@ class FemModuleElasticity
   bool m_cross_validation = false;
   bool m_use_rigid_body_near_null_space = false;
   bool m_is_quad4_mesh = false;
+  bool m_is_quad8_mesh = false;
+  bool m_is_quad9_mesh = false;
   bool m_is_hexa8_mesh = false;
 
   NumArray<Real, MDDim2> m_near_null_space_vectors;
@@ -123,6 +125,8 @@ class FemModuleElasticity
   RealMatrix<6, 6> _computeElementMatrixTria3(Cell cell);
   RealMatrix<12, 12> _computeElementMatrixTetra4(Cell cell);
   RealMatrix<8, 8> _computeElementMatrixQuad4(Cell cell);
+  RealMatrix<16, 16> _computeElementMatrixQuad8(Cell cell);
+  RealMatrix<18, 18> _computeElementMatrixQuad9(Cell cell);
   RealMatrix<24, 24> _computeElementMatrixHexa8(Cell cell);
 
   template <int N>

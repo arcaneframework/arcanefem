@@ -759,6 +759,100 @@ applyBodyForceToRhsQuad4(Real3 body_force, const FemDoFsOnNodes& dofs_on_nodes,
 /*---------------------------------------------------------------------------*/
 
 void BoundaryConditions2D::
+applyBodyForceToRhsQuad8(Real3 body_force, const FemDoFsOnNodes& dofs_on_nodes,
+                         const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                         IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
+  const UnstructuredMeshConnectivityView connectivity_view(mesh);
+  const auto cell_node = connectivity_view.cellNode();
+  const NodeInfoListView nodes_info(mesh->nodeFamily());
+  const auto node_dof = dofs_on_nodes.nodeDoFConnectivityView();
+  auto command = makeCommand(queue);
+  auto in_node_coord = viewIn(command, node_coord);
+  auto inout_rhs = viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(CellLocalId, cell_lid, mesh->allCells())
+  {
+    // Integrate ∫ Nᵢ dΩ with 3×3 Gauss quadrature.
+    constexpr Real gauss_points[3][2] = {
+      { -0.77459666924148337704, 5.0 / 9.0 },
+      { 0.0, 8.0 / 9.0 },
+      { 0.77459666924148337704, 5.0 / 9.0 }
+    };
+    RealVector<8> nodal_weights;
+    for (const auto& [xi, weight_xi] : gauss_points) {
+      for (const auto& [eta, weight_eta] : gauss_points) {
+        const auto shape_values = ShapeFunctions::computeShapeFunctionsQuad8(xi, eta);
+        const auto gp_info = FeOperation2D::computeGradientsAndJacobianQuad8Gpu(cell_lid, cell_node, in_node_coord, xi, eta);
+        const Real integration_weight = weight_xi * weight_eta * gp_info.det_j;
+        nodal_weights += shape_values * integration_weight;
+      }
+    }
+    for (Int32 i = 0; i < 8; ++i) {
+      const NodeLocalId node = cell_node.nodeId(cell_lid, i);
+      if (nodes_info.isOwn(node)) {
+        const Real weight = nodal_weights(i);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 0)], body_force.x * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 1)], body_force.y * weight);
+      }
+    }
+  };
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void BoundaryConditions2D::
+applyBodyForceToRhsQuad9(Real3 body_force, const FemDoFsOnNodes& dofs_on_nodes,
+                         const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                         IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
+  const UnstructuredMeshConnectivityView connectivity_view(mesh);
+  const auto cell_node = connectivity_view.cellNode();
+  const NodeInfoListView nodes_info(mesh->nodeFamily());
+  const auto node_dof = dofs_on_nodes.nodeDoFConnectivityView();
+  auto command = makeCommand(queue);
+  auto in_node_coord = viewIn(command, node_coord);
+  auto inout_rhs = viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(CellLocalId, cell_lid, mesh->allCells())
+  {
+    // Integrate ∫ Nᵢ dΩ with 3×3 Gauss quadrature.
+    constexpr Real gauss_points[3][2] = {
+      { -0.77459666924148337704, 5.0 / 9.0 },
+      { 0.0, 8.0 / 9.0 },
+      { 0.77459666924148337704, 5.0 / 9.0 }
+    };
+    RealVector<9> nodal_weights;
+    for (const auto& [xi, weight_xi] : gauss_points) {
+      for (const auto& [eta, weight_eta] : gauss_points) {
+        const auto shape_values = ShapeFunctions::computeShapeFunctionsQuad9(xi, eta);
+        const auto gp_info = FeOperation2D::computeGradientsAndJacobianQuad9Gpu(cell_lid, cell_node, in_node_coord, xi, eta);
+        const Real integration_weight = weight_xi * weight_eta * gp_info.det_j;
+        nodal_weights += shape_values * integration_weight;
+      }
+    }
+    for (Int32 i = 0; i < 9; ++i) {
+      const NodeLocalId node = cell_node.nodeId(cell_lid, i);
+      if (nodes_info.isOwn(node)) {
+        const Real weight = nodal_weights(i);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 0)], body_force.x * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 1)], body_force.y * weight);
+      }
+    }
+  };
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void BoundaryConditions2D::
 applyTractionToRhsTria3(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
                        const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
                        IMesh* mesh, RunQueue* queue)
@@ -837,6 +931,75 @@ applyTractionToRhsQuad4(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes
       }
     }
   };
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+void _applyTractionToRhsLine3(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
+                       const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                       IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(bs);
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
+  Real3 traction;
+  if (!readTraction(bs, 2, traction))
+    return;
+
+  const FaceGroup group = bs->getSurface();
+  const UnstructuredMeshConnectivityView connectivity_view(mesh);
+  const auto face_node = connectivity_view.faceNode();
+  const NodeInfoListView nodes_info(mesh->nodeFamily());
+  const auto node_dof = dofs_on_nodes.nodeDoFConnectivityView();
+  auto command = makeCommand(queue);
+  const auto in_node_coord = viewIn(command, node_coord);
+  const auto inout_rhs = viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(FaceLocalId, face_lid, group)
+  {
+    constexpr Real gauss_points[3][2] = {
+      { -0.77459666924148337704, 5.0 / 9.0 },
+      { 0.0, 8.0 / 9.0 },
+      { 0.77459666924148337704, 5.0 / 9.0 }
+    };
+    const Real3 p0 = in_node_coord[face_node.nodeId(face_lid, 0)];
+    const Real3 p1 = in_node_coord[face_node.nodeId(face_lid, 1)];
+    const Real3 pm = in_node_coord[face_node.nodeId(face_lid, 2)];
+    RealVector<3> nodal_weights;
+
+    // Integrate t Nᵢ on the quadratic edge. The Jacobian is |∂x/∂ξ|.
+    for (const auto& [xi, weight] : gauss_points) {
+      const Real3 tangent = (xi - 0.5) * p0 + (xi + 0.5) * p1 - (2.0 * xi) * pm;
+      const auto shape_values = ShapeFunctions::computeShapeFunctionsLine3(xi);
+      nodal_weights += shape_values * (weight * tangent.normL2());
+    }
+
+    for (Int32 i = 0; i < 3; ++i) {
+      const NodeLocalId node = face_node.nodeId(face_lid, i);
+      if (nodes_info.isOwn(node)) {
+        const Real weight = nodal_weights(i);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 0)], traction.x * weight);
+        Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(inout_rhs[node_dof.dofId(node, 1)], traction.y * weight);
+      }
+    }
+  };
+}
+
+void BoundaryConditions2D::
+applyTractionToRhsQuad8(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
+                       const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                       IMesh* mesh, RunQueue* queue)
+{
+  _applyTractionToRhsLine3(bs, dofs_on_nodes, node_coord, rhs_values, mesh, queue);
+}
+
+void BoundaryConditions2D::
+applyTractionToRhsQuad9(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
+                       const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                       IMesh* mesh, RunQueue* queue)
+{
+  _applyTractionToRhsLine3(bs, dofs_on_nodes, node_coord, rhs_values, mesh, queue);
 }
 
 /*---------------------------------------------------------------------------*/
