@@ -290,13 +290,6 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       ${SOLVER_HYPRE_CG}
       inputs/3d.double-couple.paraxial.soil.arc)
 
-  set(SOLVER_HYPRE_DISPLACEMENT_CG
-    -A,//fem/linear-system/@name=HypreLinearSystem
-    -A,//fem/linear-system/solver=cg
-    -A,//fem/linear-system/preconditioner=jacobi
-    -A,//fem/linear-system/atol=1e-15
-    -A,//fem/linear-system/rtol=1e-15)
-
   # Reuse the triangular square with the body force set to zero for native Hypre.
   arcanefem_add_full_test(NAME 2d_double-couple_paraxial_displacement_bsr
     COMMAND ./Soildynamics
@@ -307,7 +300,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       -A,//fem/f=0 0
       -A,//fem/solution-comparison-file=check/test_paraxial_displacement_results.txt
       -A,//fem/matrix-format=BSR
-      ${SOLVER_HYPRE_DISPLACEMENT_CG}
+      ${SOLVER_HYPRE_CG}
       inputs/double-couple.paraxial.body-force.arc)
 
   arcanefem_add_seq_test(NAME 2d_double-couple_paraxial_quad_displacement
@@ -337,7 +330,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       -A,//fem/penalty=1e12
       -A,//fem/solution-comparison-file=check/test_paraxial_body-force_displacement_results.txt
       -A,//fem/matrix-format=BSR
-      ${SOLVER_HYPRE_DISPLACEMENT_CG}
+      ${SOLVER_HYPRE_CG}
       inputs/double-couple.paraxial.body-force.arc)
 
   arcanefem_add_full_test(NAME 2d_double-couple_paraxial_body-force_af-bsr_displacement
@@ -348,7 +341,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       -A,//fem/penalty=1e12
       -A,//fem/solution-comparison-file=check/test_paraxial_body-force_displacement_results.txt
       -A,//fem/matrix-format=AF-BSR
-      ${SOLVER_HYPRE_DISPLACEMENT_CG}
+      ${SOLVER_HYPRE_CG}
       inputs/double-couple.paraxial.body-force.arc)
 
   arcanefem_add_full_test(NAME 3d_double-couple_paraxial_soil_bsr_displacement
@@ -359,7 +352,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       -A,//fem/penalty=1e9
       -A,//fem/solution-comparison-file=check/3d_test_paraxial_double_couple_displacement.txt
       -A,//fem/matrix-format=BSR
-      ${SOLVER_HYPRE_DISPLACEMENT_CG}
+      ${SOLVER_HYPRE_CG}
       inputs/3d.double-couple.paraxial.soil.arc)
 
   arcanefem_add_full_test(NAME 3d_double-couple_paraxial_soil_af-bsr_displacement
@@ -370,7 +363,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       -A,//fem/penalty=1e9
       -A,//fem/solution-comparison-file=check/3d_test_paraxial_double_couple_displacement.txt
       -A,//fem/matrix-format=AF-BSR
-      ${SOLVER_HYPRE_DISPLACEMENT_CG}
+      ${SOLVER_HYPRE_CG}
       inputs/3d.double-couple.paraxial.soil.arc)
 
   if (FEMUTILS_HAS_PARALLEL_SOLVER)
