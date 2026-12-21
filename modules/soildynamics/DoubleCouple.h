@@ -13,12 +13,11 @@
 
 /*---------------------------------------------------------------------------*/
 /**
- * @brief Applies double-couple boundary conditions to the RHS values.
- * 
- * This function iterates over the defined double-couple boundary conditions,
- * retrieves the corresponding force values from the associated CaseTable,
- * and updates the RHS values for the specified nodes accordingly.
- * 
+ * @brief Applies the four signed components of a double-couple source.
+ *
+ * A displacement source sets the penalty diagonal on the first step and
+ * updates the prescribed displacement in the RHS on every step.
+ *
  * @param rhs_values The RHS values to be updated.
  * @param node_dof The node DoF connectivity view.
  * 
@@ -39,35 +38,69 @@ _applyDoubleCouple(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivity
 
     ++boundary_condition_index;
 
-    Real dc_force; // double-couple force
+    if (bs->method() == "force-based") {
+      Real dc_force; // double-couple force
 
-    CaseTable* dc_case_table = case_table_dc_info.case_table;
-    dc_case_table->value(t, dc_force);
+      CaseTable* dc_case_table = case_table_dc_info.case_table;
+      dc_case_table->value(t, dc_force);
 
-    NodeGroup north = bs->northNodeName();
-    NodeGroup south = bs->southNodeName();
-    NodeGroup east = bs->eastNodeName();
-    NodeGroup west = bs->westNodeName();
+      NodeGroup north = bs->northNodeName();
+      NodeGroup south = bs->southNodeName();
+      NodeGroup east = bs->eastNodeName();
+      NodeGroup west = bs->westNodeName();
 
-    ENUMERATE_ (Node, inode, north.own()) {
-      Node node = *inode;
-      DoFLocalId dof_id1 = node_dof.dofId(node, NorthSouthId);
-      rhs_values[dof_id1] = dc_force;
+      ENUMERATE_ (Node, inode, north.own()) {
+        Node node = *inode;
+        DoFLocalId dof_id1 = node_dof.dofId(node, NorthSouthId);
+        rhs_values[dof_id1] = dc_force;
+      }
+      ENUMERATE_ (Node, inode, south.own()) {
+        Node node = *inode;
+        DoFLocalId dof_id1 = node_dof.dofId(node, NorthSouthId);
+        rhs_values[dof_id1] = -dc_force;
+      }
+      ENUMERATE_ (Node, inode, east.own()) {
+        Node node = *inode;
+        DoFLocalId dof_id2 = node_dof.dofId(node, EastWestId);
+        rhs_values[dof_id2] = -dc_force;
+      }
+      ENUMERATE_ (Node, inode, west.own()) {
+        Node node = *inode;
+        DoFLocalId dof_id2 = node_dof.dofId(node, EastWestId);
+        rhs_values[dof_id2] = dc_force;
+      }
     }
-    ENUMERATE_ (Node, inode, south.own()) {
-      Node node = *inode;
-      DoFLocalId dof_id1 = node_dof.dofId(node, NorthSouthId);
-      rhs_values[dof_id1] = -dc_force;
+    else if (bs->method() == "displacement-based") {
+
+      Real amplitude;
+      case_table_dc_info.case_table->value(t, amplitude);
+
+      const bool prescribe_displacement = bs->method() == "displacement-based";
+      const Real penalty = prescribe_displacement ? options()->penalty() : 1.0;
+      const bool set_penalty = prescribe_displacement && t <= dt;
+
+      auto apply_source = [&](NodeGroup group, Int32 component, Real value) {
+        if (!set_penalty) {
+          ArcaneFemFunctions::BoundaryConditionsHelpers::applyDirichletToNodeGroupRhsOnly(component, penalty * value, node_dof, rhs_values, group);
+        }
+        else if (m_linear_system.hasSetCSRValues()) {
+          auto* queue = subDomain()->acceleratorMng()->defaultQueue();
+          FemUtils::Gpu::BoundaryConditionsHelpers::applyDirichletToNodeGroupViaPenalty(
+          component, value, penalty, queue, mesh(), m_linear_system, m_dofs_on_nodes, group);
+        }
+        else {
+          ArcaneFemFunctions::BoundaryConditionsHelpers::applyDirichletToNodeGroupViaPenalty(
+          component, value, penalty, node_dof, m_linear_system, rhs_values, group);
+        }
+      };
+
+      apply_source(bs->northNodeName(), NorthSouthId, amplitude);
+      apply_source(bs->southNodeName(), NorthSouthId, -amplitude);
+      apply_source(bs->eastNodeName(), EastWestId, -amplitude);
+      apply_source(bs->westNodeName(), EastWestId, amplitude);
     }
-    ENUMERATE_ (Node, inode, east.own()) {
-      Node node = *inode;
-      DoFLocalId dof_id2 = node_dof.dofId(node, EastWestId);
-      rhs_values[dof_id2] = -dc_force;
-    }
-    ENUMERATE_ (Node, inode, west.own()) {
-      Node node = *inode;
-      DoFLocalId dof_id2 = node_dof.dofId(node, EastWestId);
-      rhs_values[dof_id2] = dc_force;
+    else {
+      ARCANE_FATAL("Unknown method '{0}' for double-couple boundary condition", bs->method());
     }
   }
 }
