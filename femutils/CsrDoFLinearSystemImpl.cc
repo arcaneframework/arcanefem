@@ -89,6 +89,7 @@ void CsrDoFLinearSystemImpl::
 _applyRowColumnEliminationOnMatrix()
 {
   IItemFamily* dof_family = dofFamily();
+  DoFInfoListView dof_infos(dof_family);
 
   auto nb_dof = dof_family->nbItem();
 
@@ -96,9 +97,7 @@ _applyRowColumnEliminationOnMatrix()
   auto command = makeCommand(queue);
 
   auto in_elimination_info = Accelerator::viewIn(command, getEliminationInfo());
-  auto in_elimination_value = Accelerator::viewIn(command, getEliminationValue());
 
-  auto in_out_rhs_variable = Accelerator::viewInOut(command, rhsVariable());
   auto csr_view = m_csr_view;
   command << RUNCOMMAND_LOOP1(iter, nb_dof)
   {
@@ -111,9 +110,10 @@ _applyRowColumnEliminationOnMatrix()
       if (column_index >= 0) {
         DoFLocalId dof_column(column_index);
         auto column_elimination_info = in_elimination_info[dof_column];
-        bool is_column_elimination = (column_elimination_info == ELIMINATE_ROW) || (column_elimination_info == ELIMINATE_ROW_COLUMN);
+        bool is_column_elimination = column_elimination_info == ELIMINATE_ROW_COLUMN;
         if (is_row_elimination || is_column_elimination) {
-          csr_view.value(csr_index) = (dof_column == dof_row) ? 1.0 : 0.0;
+          // A constrained diagonal must contribute exactly once across ranks.
+          csr_view.value(csr_index) = (dof_column == dof_row && dof_infos.isOwn(dof_row)) ? 1.0 : 0.0;
         }
       }
     }
@@ -127,6 +127,7 @@ void CsrDoFLinearSystemImpl::
 _applyRowEliminationOnMatrix()
 {
   IItemFamily* dof_family = dofFamily();
+  DoFInfoListView dof_infos(dof_family);
 
   auto nb_dof = dof_family->nbItem();
 
@@ -134,9 +135,7 @@ _applyRowEliminationOnMatrix()
   auto command = makeCommand(queue);
 
   auto in_elimination_info = Accelerator::viewIn(command, getEliminationInfo());
-  auto in_elimination_value = Accelerator::viewIn(command, getEliminationValue());
 
-  auto in_out_rhs_variable = Accelerator::viewInOut(command, rhsVariable());
   auto csr_view = m_csr_view;
   command << RUNCOMMAND_LOOP1(iter, nb_dof)
   {
@@ -144,9 +143,8 @@ _applyRowEliminationOnMatrix()
     DoFLocalId dof_id(thread_id);
     auto elimination_info = in_elimination_info[dof_id];
     if (elimination_info == ELIMINATE_ROW) {
-      auto elimination_value = in_elimination_value[dof_id];
       for (CsrRowColumnIndex csr_index : csr_view.rowRange(dof_id))
-        csr_view.value(csr_index) = (csr_view.column(csr_index) == dof_id) ? 1.0 : 0.0;
+        csr_view.value(csr_index) = (csr_view.column(csr_index) == dof_id && dof_infos.isOwn(dof_id)) ? 1.0 : 0.0;
     }
   };
 }
