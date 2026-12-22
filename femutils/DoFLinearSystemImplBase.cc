@@ -115,7 +115,6 @@ _applyRowColumnEliminationToRHS(bool is_verbose)
   auto& dof_elimination_value = getEliminationValue();
   auto& rhs_variable = rhsVariable();
 
-  const bool do_print_filling = true;
   for (const auto& rc_value : m_row_column_elimination_map) {
     auto rc = rc_value.first;
     Real matrix_value = rc_value.second;
@@ -123,20 +122,19 @@ _applyRowColumnEliminationToRHS(bool is_verbose)
     DoF dof_column = item_list_view[rc.column_id];
     if (dof_row == dof_column)
       continue;
-    if (!dof_column.isOwn())
+    if (!dof_row.isOwn() || dof_elimination_info[dof_row] != ELIMINATE_NONE)
       continue;
-    Byte row_elimination_info = dof_elimination_info[dof_row];
-    Real elimination_value = dof_elimination_value[dof_row];
-    // Subtract the value of RHS vector for current column.
-    if (row_elimination_info == ELIMINATE_ROW_COLUMN) {
-      Real v = rhs_variable[dof_column];
-      rhs_variable[dof_column] = v - matrix_value * elimination_value;
+    // Move the contribution of the prescribed column to the owned row's RHS.
+    if (dof_elimination_info[dof_column] == ELIMINATE_ROW_COLUMN) {
+      Real elimination_value = dof_elimination_value[dof_column];
+      Real v = rhs_variable[dof_row];
+      rhs_variable[dof_row] = v - matrix_value * elimination_value;
       if (is_verbose)
         info() << "EliminateRowColumn (" << std::setw(4) << rc.row_id
                << "," << std::setw(4) << rc.column_id << ")"
                << " elimination_value=" << std::setw(25) << elimination_value
                << "  old_rhs=" << std::setw(25) << v
-               << "  new_rhs=" << std::setw(25) << rhs_variable[dof_column];
+               << "  new_rhs=" << std::setw(25) << rhs_variable[dof_row];
     }
   }
 }
