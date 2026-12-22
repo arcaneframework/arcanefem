@@ -23,6 +23,155 @@ namespace Arcane::FemUtils::Gpu
 /*---------------------------------------------------------------------------*/
 /*---------------------------------------------------------------------------*/
 
+FixedArray<Int64, 4> BoundaryConditions::
+findDoubleCoupleNodes(IMesh* mesh, Real3 hypocenter)
+{
+  ARCANE_CHECK_PTR(mesh);
+  const Int32 dimension = mesh->dimension();
+  if (dimension != 2 && dimension != 3)
+    ARCANE_FATAL("Double couple requires a 2D or 3D mesh");
+  const Int32 vertical_axis = dimension - 1; // Y in 2D, Z in 3D.
+  const FixedArray<String, 4> directions({ "North", "South", "East", "West" });
+  constexpr Real missing_distance = FloatInfo<Real>::maxValue();
+  constexpr Int64 missing_uid = ARCCORE_INT64_MAX;
+
+  auto* queue = mesh->variableMng()->subDomain()->acceleratorMng()->defaultQueue();
+  const auto& node_coordinates = mesh->nodesCoordinates();
+  auto* pm = mesh->parallelMng();
+  auto* node_family = mesh->nodeFamily();
+  const NodeInfoListView node_infos(node_family);
+  const NodeGroup owned_nodes = mesh->ownNodes();
+
+  // Search for the closest mesh node to the requested hypocenter on each rank.
+  Real center_distance = missing_distance;
+  if (!owned_nodes.empty()) {
+    auto command = makeCommand(queue);
+    auto coordinates = Accelerator::viewIn(command, node_coordinates);
+    Accelerator::ReducerMin2<Real> closest(command);
+    command << RUNCOMMAND_ENUMERATE(NodeLocalId, node_id, owned_nodes, closest)
+    {
+      closest.combine(math::squareNormL2(coordinates[node_id] - hypocenter));
+    };
+    center_distance = closest.reducedValue();
+  }
+  center_distance = pm->reduce(Parallel::ReduceMin, center_distance);
+  if (center_distance == missing_distance)
+    ARCANE_FATAL("Double couple: no mesh node found near hypocenter {0}", hypocenter);
+
+  // Select the global hypocenter node, breaking distance ties by smallest node ID.
+  Int64 center_uid = missing_uid;
+  if (!owned_nodes.empty()) {
+    auto command = makeCommand(queue);
+    auto coordinates = Accelerator::viewIn(command, node_coordinates);
+    Accelerator::ReducerMin2<Int64> closest_uid(command);
+    command << RUNCOMMAND_ENUMERATE(NodeLocalId, node_id, owned_nodes, closest_uid)
+    {
+      if (math::squareNormL2(coordinates[node_id] - hypocenter) == center_distance)
+        closest_uid.combine(node_infos.uniqueId(node_id).asInt64());
+    };
+    center_uid = closest_uid.reducedValue();
+  }
+  center_uid = pm->reduce(Parallel::ReduceMin, center_uid);
+
+  // Use node-to-node edge connectivity to find the best North, South, East, and West neighbors.
+  Int32 center_local_id;
+  node_family->itemsUniqueIdToLocalId(Int32ArrayView(1, &center_local_id), Int64ConstArrayView(1, &center_uid), false);
+  const NodeLocalId center_id(center_local_id);
+  auto edge_connectivity = MeshUtils::computeNodeNodeViaEdgeConnectivity(mesh, "ArcaneFemDoubleCoupleEdgeNeighbors");
+  const IndexedNodeNodeConnectivityView connectivity = edge_connectivity->view();
+  const Int32 nb_neighbors = center_local_id == NULL_ITEM_LOCAL_ID ? 0 : connectivity.nbNode(center_id);
+
+  // The dominant component in the source plane assigns each neighbor to a single
+  // direction. The cosine measures alignment, including any out-of-plane offset.
+  auto alignment = [=] ARCCORE_HOST_DEVICE(Real3 offset, Int32 axis, Real sign) {
+    const Int32 transverse_axis = axis == 0 ? vertical_axis : 0;
+    const Real projection = sign * offset[axis];
+    const Real transverse = math::abs(offset[transverse_axis]);
+    const bool is_in_sector = axis == 0 ? projection > transverse : projection >= transverse;
+    if (projection > 0.0 && is_in_sector)
+      return projection / math::normL2(offset);
+    return 0.0;
+  };
+
+  FixedArray<Real, 4> scores;
+  if (nb_neighbors != 0) {
+    auto command = makeCommand(queue);
+    auto coordinates = Accelerator::viewIn(command, node_coordinates);
+    Accelerator::ReducerMax2<Real> north(command), south(command), east(command), west(command);
+    command << RUNCOMMAND_LOOP1(iter, nb_neighbors, north, south, east, west)
+    {
+      const auto [i] = iter();
+      const Real3 offset = coordinates[connectivity.nodeId(center_id, i)] - coordinates[center_id];
+      north.combine(alignment(offset, vertical_axis, 1.0));
+      south.combine(alignment(offset, vertical_axis, -1.0));
+      east.combine(alignment(offset, 0, 1.0));
+      west.combine(alignment(offset, 0, -1.0));
+    };
+    scores = { north.reducedValue(), south.reducedValue(), east.reducedValue(), west.reducedValue() };
+  }
+  pm->reduce(Parallel::ReduceMax, scores.view());
+  for (Int32 i = 0; i < directions.size(); ++i) {
+    if (scores[i] <= 0.0)
+      ARCANE_FATAL("Double couple: center node UID {0} has no edge neighbor in the {1} direction",
+                   center_uid, directions[i]);
+  }
+
+  FixedArray<Int64, 4> uids({ missing_uid, missing_uid, missing_uid, missing_uid });
+  Int64& NorthId = uids[0];
+  Int64& SouthId = uids[1];
+  Int64& EastId = uids[2];
+  Int64& WestId = uids[3];
+  if (nb_neighbors != 0) {
+    auto command = makeCommand(queue);
+    auto coordinates = Accelerator::viewIn(command, node_coordinates);
+    Accelerator::ReducerMin2<Int64> north(command), south(command), east(command), west(command);
+    command << RUNCOMMAND_LOOP1(iter, nb_neighbors, north, south, east, west)
+    {
+      const auto [i] = iter();
+      const NodeLocalId node_id = connectivity.nodeId(center_id, i);
+      const Real3 offset = coordinates[node_id] - coordinates[center_id];
+      const Int64 uid = node_infos.uniqueId(node_id).asInt64();
+      if (alignment(offset, vertical_axis, 1.0) == scores[0])
+        north.combine(uid);
+      if (alignment(offset, vertical_axis, -1.0) == scores[1])
+        south.combine(uid);
+      if (alignment(offset, 0, 1.0) == scores[2])
+        east.combine(uid);
+      if (alignment(offset, 0, -1.0) == scores[3])
+        west.combine(uid);
+    };
+    NorthId = north.reducedValue();
+    SouthId = south.reducedValue();
+    EastId = east.reducedValue();
+    WestId = west.reducedValue();
+  }
+  pm->reduce(Parallel::ReduceMin, uids.view());
+
+  FixedArray<Int32, 4> local_ids;
+  node_family->itemsUniqueIdToLocalId(local_ids.view(), uids.view(), false);
+  FixedArray<Real3, 5> selected_coordinates;
+  if (center_local_id != NULL_ITEM_LOCAL_ID && node_infos.isOwn(center_id))
+    selected_coordinates[4] = node_coordinates[center_id];
+
+  for (Int32 i = 0; i < uids.size(); ++i) {
+    const NodeLocalId node_id(local_ids[i]);
+    if (local_ids[i] != NULL_ITEM_LOCAL_ID && node_infos.isOwn(node_id))
+      selected_coordinates[i] = node_coordinates[node_id];
+  }
+
+  pm->reduce(Parallel::ReduceSum, selected_coordinates.view());
+  auto* trace = mesh->traceMng();
+  trace->info() << "Double couple: requested hypocenter " << hypocenter
+                << ", center node UID " << center_uid << " at " << selected_coordinates[4];
+  for (Int32 i = 0; i < directions.size(); ++i)
+    trace->info() << "Double couple " << directions[i] << ": node UID " << uids[i]
+                  << " at " << selected_coordinates[i];
+  return uids;
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
 void BoundaryConditionsHelpers::
 applyDirichletToNodeGroupRhsOnly(const Int32 dof_index, Real value, RunQueue* queue, IMesh* mesh,
                                  DoFLinearSystem& linear_system,

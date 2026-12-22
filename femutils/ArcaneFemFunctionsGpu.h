@@ -22,12 +22,23 @@
 #include <arcane/core/Item.h>
 #include <arcane/core/VariableTypes.h>
 #include <arcane/core/IMesh.h>
+#include <arcane/core/IIndexedIncrementalItemConnectivity.h>
+#include <arcane/core/IItemFamily.h>
+#include <arcane/core/IParallelMng.h>
+#include <arcane/core/ISubDomain.h>
+#include <arcane/core/IVariableMng.h>
+#include <arcane/core/MeshUtils.h>
+#include <arcane/utils/FixedArray.h>
+#include <arcane/utils/ITraceMng.h>
+#include <arcane/utils/Limits.h>
 
 #include <arcane/accelerator/RunCommandEnumerate.h>
 #include <arcane/accelerator/VariableViews.h>
 #include <arcane/accelerator/RunCommand.h>
 #include <arcane/accelerator/RunQueue.h>
 #include <arcane/accelerator/Atomic.h>
+#include <arcane/accelerator/Reduce.h>
+#include <arcane/accelerator/core/IAcceleratorMng.h>
 
 #include "DoFLinearSystem.h"
 #include "FemDoFsOnNodes.h"
@@ -820,6 +831,18 @@ class BoundaryConditionsHelpers
 class BoundaryConditions
 {
  public:
+
+  /*!
+   * \brief Returns the North, South, East, and West node unique IDs, in that order.
+   *
+   * The closest mesh node to the hypocenter is the center. The four source nodes
+   * are selected from its edge neighbors. East is +X and West is -X. North and
+   * South follow the Y axis in 2D and the Z axis in 3D.
+   *
+   * Collective over the mesh communicator. Uses the subdomain's default
+   * accelerator queue and returns the same global IDs on every rank.
+   */
+  static FixedArray<Int64, 4> findDoubleCoupleNodes(IMesh* mesh, Real3 hypocenter);
 
   /*---------------------------------------------------------------------------*/
   /**
