@@ -99,7 +99,7 @@ Let us explain this point wise
     <cp>40.</cp>
     <rho>9.0</rho>
   ```
-- **Double Couple Sorce Condition:** Double couple is a way to introduce the earthquake source for the simulation. Within the mesh we would need to have four mesh nodes (groups) to which the double couple source is applied. The four points which are orthogonal should be provided appropiately, in our case the four points are named `dctop`, `dcbot`, `dcleft`, and `dcright`. In order to provide the transient loading to be applied at the double couple points, a text file `force_loading_dc.txt` is provided.
+- **Double-couple source condition** applies an earthquake source at four mesh nodes. Supply four node groups, as in the following example, or give a hypocenter as in the 3D hexahedral example. The file `force_loading_dc.txt` provides the transient loading.
 
   ```xml
     <double-couple>
@@ -111,6 +111,21 @@ Let us explain this point wise
       <double-couple-input-file>data/force_loading_dc.txt</double-couple-input-file>
     </double-couple>
   ```
+
+  For a mesh without double-couple point labels, omit all four node names and give the source center in mesh coordinates. A complete set of four node names takes precedence.
+
+  ```xml
+    <double-couple>
+      <hypocenter>0.00 -2.80 -0.80</hypocenter>
+      <method>force-based</method>
+      <double-couple-input-file>data/force_loading_dc.txt</double-couple-input-file>
+    </double-couple>
+  ```
+
+  Place the hypocenter inside the mesh. SoilDynamics uses the nearest mesh node as the source center. Each edge neighbor is assigned a direction from its largest signed
+
+>The same selection works with `displacement-based` and its displacement loading file.
+
 - **Paraxial Boundary Condition:** Defines the Paraxial boundary or in other words absorbing boundary condition for the seismic waves to exit the domain. Here we provide the mesh tag of the surface to which such conditions should be applied, `leftsur` in the case below.
 
   ```xml
