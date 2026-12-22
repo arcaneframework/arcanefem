@@ -34,7 +34,7 @@
       <south-node-name>south</south-node-name>
       <east-node-name>east</east-node-name>
       <west-node-name>west</west-node-name>
-      <method>force-west</method>
+      <method>force-based</method>
       <double-couple-input-file>data/force_loading_dc.txt</double-couple-input-file>
     </double-couple>
   </fem>

@@ -12,6 +12,9 @@
 /*---------------------------------------------------------------------------*/
 
 #include "FemModule.h"
+
+#include <arcane/core/IParallelMng.h>
+
 #include "ElementMatrix.h"
 #include "ElementMatrixHexQuad.h"
 #include "SourceTerm.h"
@@ -222,8 +225,12 @@ _readCaseTables()
   IParallelMng* pm = subDomain()->parallelMng();
   BC::IArcaneFemBC* bc = options()->boundaryConditions();
 
-  // loop over all traction boundries
   if (bc) {
+    for (auto* dirichlet : bc->dirichletBoundaryConditions())
+      m_has_row_column_elimination |= dirichlet->getEnforceDirichletMethod() == "RowColumnElimination";
+    for (auto* dirichlet : bc->dirichletPointConditions())
+      m_has_row_column_elimination |= dirichlet->getEnforceDirichletMethod() == "RowColumnElimination";
+
     for (BC::ITractionBoundaryCondition* bs : bc->tractionBoundaryConditions()) {
       CaseTable* case_table = nullptr;
       auto traction_table_file_name = bs->getTractionInputFile();
@@ -236,11 +243,25 @@ _readCaseTables()
 
   // loop over all double couple boundries
   for (const auto& bs : options()->doubleCouple()) {
+    if (bs->method() == "displacement-based") {
+      const String enforcementMethod = bs->enforceDirichletMethod();
+      if (enforcementMethod == "RowElimination" || enforcementMethod == "RowColumnElimination") {
+        m_reassemble_dok_matrix = m_matrix_format == "DOK";
+        m_has_row_column_elimination |= enforcementMethod == "RowColumnElimination";
+      }
+      else if (enforcementMethod != "Penalty") {
+        ARCANE_FATAL("Unknown Dirichlet enforcement '{0}' for displacement-based double couple", enforcementMethod);
+      }
+    }
+
     CaseTable* case_table = nullptr;
     if (bs->doubleCoupleInputFile.isPresent())
       case_table = readFileAsCaseTable(pm, bs->doubleCoupleInputFile(), 1);
     m_double_couple_case_table_list.add(Arcane::FemUtils::CaseTableInfo{ bs->doubleCoupleInputFile(), case_table });
   }
+
+  // Row-column elimination needs the original coefficients for each RHS.
+  m_reassemble_dok_matrix |= m_has_row_column_elimination && m_matrix_format == "DOK";
 }
 
 /*---------------------------------------------------------------------------*/
@@ -324,6 +345,13 @@ _assembleLinearOperator()
   _applyDoubleCouple(rhs_values, node_dof);
   _applyDirichlet(rhs_values, node_dof);
 
+  // Todo: Move this to elimination helper class and call it from there.
+  if (m_has_row_column_elimination && subDomain()->parallelMng()->isParallel()) {
+    auto elimination = m_linear_system.rowColumnEliminationHelper();
+    elimination.getEliminationInfo().synchronize();
+    elimination.getEliminationValue().synchronize();
+  }
+
   // Convert BSR format to linear system if needed
   if (use_bsr)
     m_bsr_format.toLinearSystem(m_linear_system);
@@ -341,7 +369,7 @@ _assembleBilinearOperator()
   info() << "[ArcaneFem-Info] Started module  _assembleBilinearOperator()";
   Real elapsedTime = platform::getRealTime();
 
-  if (t <= dt) {
+  if (t <= dt || m_reassemble_dok_matrix) {
     if (m_matrix_format == "DOK") {
       if (mesh()->dimension() == 2) {
         if (m_is_quad4_mesh) {
