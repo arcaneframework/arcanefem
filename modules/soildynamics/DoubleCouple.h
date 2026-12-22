@@ -11,6 +11,34 @@
 /*---------------------------------------------------------------------------*/
 /*---------------------------------------------------------------------------*/
 
+FixedArray<NodeGroup, 4> FemModuleSoildynamics::
+_createDoubleCoupleNodeGroups(const CaseOptionsFem::CaseOptionDoubleCoupleValue& source)
+{
+  const Int32 source_index = m_double_couple_sources.size() + 1;
+  const Int32 nb_names = source.northNodeName.isPresent() + source.southNodeName.isPresent()
+    + source.eastNodeName.isPresent() + source.westNodeName.isPresent();
+  if (nb_names == 4)
+    return FixedArray<NodeGroup, 4>({ source.northNodeName(), source.southNodeName(),
+                                       source.eastNodeName(), source.westNodeName() });
+  if (nb_names != 0 || !source.hypocenter.isPresent())
+    ARCANE_FATAL("Double couple {0} requires all four node names or a hypocenter with all node names omitted", source_index);
+
+  const auto uids = FemUtils::Gpu::BoundaryConditions::findDoubleCoupleNodes(mesh(), source.hypocenter());
+  auto* node_family = mesh()->nodeFamily();
+  FixedArray<Int32, 4> local_ids;
+  node_family->itemsUniqueIdToLocalId(local_ids.view(), uids.view(), false);
+
+  const FixedArray<String, 4> directions({ "North", "South", "East", "West" });
+  FixedArray<NodeGroup, 4> groups;
+  for (Int32 i = 0; i < groups.size(); ++i) {
+    const String name = String::format("SoildynamicsDoubleCouple{0}{1}", source_index, directions[i]);
+    // Include local ghost copies so the group represents the same global node on every rank.
+    const Int32 nb_local = local_ids[i] == NULL_ITEM_LOCAL_ID ? 0 : 1;
+    groups[i] = node_family->createGroup(name, local_ids.view().subView(i, nb_local));
+  }
+  return groups;
+}
+
 /*---------------------------------------------------------------------------*/
 /**
  * @brief Applies the four signed components of a double-couple source.
@@ -35,46 +63,32 @@ _applyDoubleCouple(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivity
 
   for (const auto& bs : options()->doubleCouple()) {
 
-    const CaseTableInfo& case_table_dc_info = m_double_couple_case_table_list[boundary_condition_index];
-
-    ++boundary_condition_index;
+    const auto& source = m_double_couple_sources[boundary_condition_index++];
+    const auto& nodes = source.nodes;
 
     if (bs->method() == "force-based") {
       Real dc_force; // double-couple force
+      source.case_table->value(t, dc_force);
 
-      CaseTable* dc_case_table = case_table_dc_info.case_table;
-      dc_case_table->value(t, dc_force);
+      auto* queue = acceleratorMng()->defaultQueue();
+      auto apply_force = [&](const NodeGroup& group, Int32 component, Real value) {
+        auto command = makeCommand(queue);
+        auto rhs = Accelerator::viewInOut(command, rhs_values);
+        command << RUNCOMMAND_ENUMERATE(NodeLocalId, node_id, group.own())
+        {
+          rhs[node_dof.dofId(node_id, component)] = value;
+        };
+      };
 
-      NodeGroup north = bs->northNodeName();
-      NodeGroup south = bs->southNodeName();
-      NodeGroup east = bs->eastNodeName();
-      NodeGroup west = bs->westNodeName();
-
-      ENUMERATE_ (Node, inode, north.own()) {
-        Node node = *inode;
-        DoFLocalId dof_id1 = node_dof.dofId(node, NorthSouthId);
-        rhs_values[dof_id1] = dc_force;
-      }
-      ENUMERATE_ (Node, inode, south.own()) {
-        Node node = *inode;
-        DoFLocalId dof_id1 = node_dof.dofId(node, NorthSouthId);
-        rhs_values[dof_id1] = -dc_force;
-      }
-      ENUMERATE_ (Node, inode, east.own()) {
-        Node node = *inode;
-        DoFLocalId dof_id2 = node_dof.dofId(node, EastWestId);
-        rhs_values[dof_id2] = -dc_force;
-      }
-      ENUMERATE_ (Node, inode, west.own()) {
-        Node node = *inode;
-        DoFLocalId dof_id2 = node_dof.dofId(node, EastWestId);
-        rhs_values[dof_id2] = dc_force;
-      }
+      apply_force(nodes[0], NorthSouthId, dc_force);
+      apply_force(nodes[1], NorthSouthId, -dc_force);
+      apply_force(nodes[2], EastWestId, -dc_force);
+      apply_force(nodes[3], EastWestId, dc_force);
     }
     else if (bs->method() == "displacement-based") {
 
-      Real displacement;
-      case_table_dc_info.case_table->value(t, displacement);
+      Real dc_disp; // double-couple displacement
+      source.case_table->value(t, dc_disp);
 
       const String enforcementMethod = bs->enforceDirichletMethod();
 
@@ -120,10 +134,10 @@ _applyDoubleCouple(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivity
         }
       };
 
-      apply_source(bs->northNodeName(), NorthSouthId, displacement);
-      apply_source(bs->southNodeName(), NorthSouthId, -displacement);
-      apply_source(bs->eastNodeName(), EastWestId, -displacement);
-      apply_source(bs->westNodeName(), EastWestId, displacement);
+      apply_source(nodes[0], NorthSouthId, dc_disp);
+      apply_source(nodes[1], NorthSouthId, -dc_disp);
+      apply_source(nodes[2], EastWestId, -dc_disp);
+      apply_source(nodes[3], EastWestId, dc_disp);
     }
     else {
       ARCANE_FATAL("Unknown method '{0}' for double-couple boundary condition", bs->method());

@@ -241,7 +241,6 @@ _readCaseTables()
     }
   }
 
-  // loop over all double couple boundries
   for (const auto& bs : options()->doubleCouple()) {
     if (bs->method() == "displacement-based") {
       const String enforcementMethod = bs->enforceDirichletMethod();
@@ -254,10 +253,9 @@ _readCaseTables()
       }
     }
 
-    CaseTable* case_table = nullptr;
-    if (bs->doubleCoupleInputFile.isPresent())
-      case_table = readFileAsCaseTable(pm, bs->doubleCoupleInputFile(), 1);
-    m_double_couple_case_table_list.add(Arcane::FemUtils::CaseTableInfo{ bs->doubleCoupleInputFile(), case_table });
+    const auto nodes = _createDoubleCoupleNodeGroups(*bs);
+    CaseTable* case_table = readFileAsCaseTable(pm, bs->doubleCoupleInputFile(), 1);
+    m_double_couple_sources.add(DoubleCoupleSource{ case_table, nodes });
   }
 
   // Row-column elimination needs the original coefficients for each RHS.
