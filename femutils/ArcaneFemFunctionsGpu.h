@@ -842,7 +842,7 @@ class BoundaryConditions
    * Collective over the mesh communicator. Uses the subdomain's default
    * accelerator queue and returns the same global IDs on every rank.
    */
-  static FixedArray<Int64, 4> findDoubleCoupleNodes(IMesh* mesh, Real3 hypocenter);
+  static FixedArray<Int64, 4> findDoubleCoupleNodes(IMesh* mesh, Real3 hypocenter, RunQueue* queue);
 
   /*---------------------------------------------------------------------------*/
   /**

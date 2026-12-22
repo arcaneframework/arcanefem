@@ -23,7 +23,8 @@ _createDoubleCoupleNodeGroups(const CaseOptionsFem::CaseOptionDoubleCoupleValue&
   if (nb_names != 0 || !source.hypocenter.isPresent())
     ARCANE_FATAL("Double couple {0} requires all four node names or a hypocenter with all node names omitted", source_index);
 
-  const auto uids = FemUtils::Gpu::BoundaryConditions::findDoubleCoupleNodes(mesh(), source.hypocenter());
+  auto* queue = acceleratorMng()->defaultQueue();
+  const auto uids = FemUtils::Gpu::BoundaryConditions::findDoubleCoupleNodes(mesh(), source.hypocenter(), queue);
   auto* node_family = mesh()->nodeFamily();
   FixedArray<Int32, 4> local_ids;
   node_family->itemsUniqueIdToLocalId(local_ids.view(), uids.view(), false);

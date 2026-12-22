@@ -24,18 +24,17 @@ namespace Arcane::FemUtils::Gpu
 /*---------------------------------------------------------------------------*/
 
 FixedArray<Int64, 4> BoundaryConditions::
-findDoubleCoupleNodes(IMesh* mesh, Real3 hypocenter)
+findDoubleCoupleNodes(IMesh* mesh, Real3 hypocenter, RunQueue* queue)
 {
+  ARCANE_CHECK_PTR(queue);
   ARCANE_CHECK_PTR(mesh);
+
   const Int32 dimension = mesh->dimension();
-  if (dimension != 2 && dimension != 3)
-    ARCANE_FATAL("Double couple requires a 2D or 3D mesh");
   const Int32 vertical_axis = dimension - 1; // Y in 2D, Z in 3D.
   const FixedArray<String, 4> directions({ "North", "South", "East", "West" });
   constexpr Real missing_distance = FloatInfo<Real>::maxValue();
   constexpr Int64 missing_uid = ARCCORE_INT64_MAX;
 
-  auto* queue = mesh->variableMng()->subDomain()->acceleratorMng()->defaultQueue();
   const auto& node_coordinates = mesh->nodesCoordinates();
   auto* pm = mesh->parallelMng();
   auto* node_family = mesh->nodeFamily();
