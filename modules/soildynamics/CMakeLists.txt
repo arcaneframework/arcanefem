@@ -86,7 +86,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
     -A,//fem/linear-system/atol=1e-14
     -A,//fem/linear-system/rtol=0)
 
-  arcanefem_add_full_test(NAME 2d_semi-circle_const_traction_pointbc_rowcol
+  arcanefem_add_full_test(NAME 2d_semi-circle_const_traction_pointbc_petsc-direct_rowcol
     COMMAND ./Soildynamics
     ARGS
       -A,//fem/boundary-conditions/dirichlet-point[1]/enforce-Dirichlet-method=RowColumnElimination
@@ -179,7 +179,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       ${SOLVER_PETSC_DIRECT_CG}
       inputs/3d.double-couple.paraxial.soil.arc)
 
-  arcanefem_add_full_test(NAME 3d_double-couple_paraxial_soil_petsc_displacement_rowelim
+  arcanefem_add_full_test(NAME 3d_double-couple_paraxial_soil_petsc-direct_displacement_rowelim
     COMMAND ./Soildynamics
     ARGS
       -A,//fem/double-couple[1]/method=displacement-based
@@ -193,7 +193,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
       -A,//fem/linear-system/rtol=0
       inputs/3d.double-couple.paraxial.soil.arc)
 
-  arcanefem_add_full_test(NAME 3d_double-couple_paraxial_soil_petsc_displacement_rowcol
+  arcanefem_add_full_test(NAME 3d_double-couple_paraxial_soil_petsc-direct_displacement_rowcol
     COMMAND ./Soildynamics
     ARGS
       -A,//fem/double-couple[1]/method=displacement-based
