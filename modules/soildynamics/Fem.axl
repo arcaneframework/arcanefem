@@ -112,6 +112,9 @@
         Method via which double couple boundary condition is imposed
       </description>
     </simple>
+    <simple name="enforce-Dirichlet-method" type="string" default="Penalty" optional="true">
+      <description>Enforcement for displacement-based loading: Penalty, RowElimination, or RowColumnElimination.</description>
+    </simple>
     <simple name="double-couple-input-file" type="string">
       <description>File name of a file containing the double-couple loading</description>
     </simple>

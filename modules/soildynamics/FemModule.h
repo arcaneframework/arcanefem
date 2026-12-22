@@ -115,6 +115,8 @@ class FemModuleSoildynamics
   bool m_assemble_linear_system = true;
   bool m_solve_linear_system = true;
   bool m_cross_validation = false;
+  bool m_has_row_column_elimination = false;
+  bool m_reassemble_dok_matrix = false;
   bool m_is_quad4_mesh = false;
   bool m_is_hexa8_mesh = false;
 

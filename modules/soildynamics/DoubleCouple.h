@@ -15,8 +15,9 @@
 /**
  * @brief Applies the four signed components of a double-couple source.
  *
- * A displacement source sets the penalty diagonal and prescribed RHS
- * on every step, including when the solver rebuilds the matrix.
+ * Two methods are supported: "force-based" and "displacement-based".
+ * The former applies forces to the nodes, while the latter  applies 
+ * displacements (Dirichlet conditions).
  *
  * @param rhs_values The RHS values to be updated.
  * @param node_dof The node DoF connectivity view.
@@ -72,27 +73,57 @@ _applyDoubleCouple(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivity
     }
     else if (bs->method() == "displacement-based") {
 
-      Real amplitude;
-      case_table_dc_info.case_table->value(t, amplitude);
+      Real displacement;
+      case_table_dc_info.case_table->value(t, displacement);
 
-      const Real penalty = options()->penalty();
+      const String enforcementMethod = bs->enforceDirichletMethod();
 
       auto apply_source = [&](NodeGroup group, Int32 component, Real value) {
-        if (m_linear_system.hasSetCSRValues()) {
-          auto* queue = subDomain()->acceleratorMng()->defaultQueue();
-          FemUtils::Gpu::BoundaryConditionsHelpers::applyDirichletToNodeGroupViaPenalty(
-            component, value, penalty, queue, mesh(), m_linear_system, m_dofs_on_nodes, group);
+        using CpuBoundary = ArcaneFemFunctions::BoundaryConditionsHelpers;
+        using GpuBoundary = FemUtils::Gpu::BoundaryConditionsHelpers;
+        if (enforcementMethod == "Penalty") {
+          const Real penalty = options()->penalty();
+          if (m_linear_system.hasSetCSRValues()) {
+            auto* queue = acceleratorMng()->defaultQueue();
+            GpuBoundary::applyDirichletToNodeGroupViaPenalty(
+              component, value, penalty, queue, mesh(), m_linear_system, m_dofs_on_nodes, group);
+          }
+          else {
+            CpuBoundary::applyDirichletToNodeGroupViaPenalty(
+              component, value, penalty, node_dof, m_linear_system, rhs_values, group);
+          }
+        }
+        else if (enforcementMethod == "RowElimination") {
+          if (m_linear_system.hasSetCSRValues()) {
+            auto* queue = acceleratorMng()->defaultQueue();
+            GpuBoundary::applyDirichletToNodeGroupViaRowOrRowColumnElimination(
+              ELIMINATE_ROW, component, value, queue, m_linear_system, m_dofs_on_nodes, group);
+          }
+          else {
+            CpuBoundary::applyDirichletToNodeGroupViaRowElimination(
+              component, value, node_dof, m_linear_system, rhs_values, group);
+          }
+        }
+        else if (enforcementMethod == "RowColumnElimination") {
+          if (m_linear_system.hasSetCSRValues()) {
+            auto* queue = acceleratorMng()->defaultQueue();
+            GpuBoundary::applyDirichletToNodeGroupViaRowOrRowColumnElimination(
+              ELIMINATE_ROW_COLUMN, component, value, queue, m_linear_system, m_dofs_on_nodes, group);
+          }
+          else {
+            CpuBoundary::applyDirichletToNodeGroupViaRowColumnElimination(
+              component, value, node_dof, m_linear_system, rhs_values, group);
+          }
         }
         else {
-          ArcaneFemFunctions::BoundaryConditionsHelpers::applyDirichletToNodeGroupViaPenalty(
-            component, value, penalty, node_dof, m_linear_system, rhs_values, group);
+          ARCANE_FATAL("Unknown Dirichlet enforcement '{0}' for displacement-based double couple", enforcementMethod);
         }
       };
 
-      apply_source(bs->northNodeName(), NorthSouthId, amplitude);
-      apply_source(bs->southNodeName(), NorthSouthId, -amplitude);
-      apply_source(bs->eastNodeName(), EastWestId, -amplitude);
-      apply_source(bs->westNodeName(), EastWestId, amplitude);
+      apply_source(bs->northNodeName(), NorthSouthId, displacement);
+      apply_source(bs->southNodeName(), NorthSouthId, -displacement);
+      apply_source(bs->eastNodeName(), EastWestId, -displacement);
+      apply_source(bs->westNodeName(), EastWestId, displacement);
     }
     else {
       ARCANE_FATAL("Unknown method '{0}' for double-couple boundary condition", bs->method());
