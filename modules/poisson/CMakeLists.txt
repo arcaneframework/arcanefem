@@ -52,6 +52,11 @@ foreach (MESH_FILE IN LISTS MESH_FILES)
   file(COPY ${MSH_DIR}/${MESH_FILE} DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/meshes)
 endforeach ()
 
+# Copy the partitioned mesh files into meshes directory
+file(COPY ${MSH_DIR}/circle_cut_partitioned DESTINATION  ${CMAKE_CURRENT_BINARY_DIR}/meshes)
+file(COPY ${MSH_DIR}/sphere_cut_partitioned DESTINATION  ${CMAKE_CURRENT_BINARY_DIR}/meshes)
+
+
 enable_testing()
 set(MODULE_NAME "poisson")
 
@@ -387,6 +392,23 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
         -A,//fem/solution-comparison-file=check/poisson_test_ref_sphere_scalar_neumann_3D_hexa.txt
         -A,//fem/boundary-conditions/neumann/value=3.1
         inputs/sphere.neumann.3D.hexa.arc)
+    add_test(NAME "[poisson]2D_prepartitioned_2p"
+    COMMAND "${MPIEXEC_EXECUTABLE}" -n 2 $<TARGET_FILE:Poisson>
+      "-A,OutputDirectory=${CMAKE_CURRENT_BINARY_DIR}/test_outputs/poisson/2D_prepartitioned_2p"
+      "-A,//fem/solution-comparison-file=${CMAKE_CURRENT_BINARY_DIR}/check/poisson_test_ref_circle_2D.txt"
+      "${CMAKE_CURRENT_BINARY_DIR}/inputs/circle.2D.prepartitioned.arc"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/meshes/circle_cut_partitioned")
+
+    set_tests_properties("[poisson]2D_prepartitioned_2p" PROPERTIES PROCESSORS 2)
+
+    add_test(NAME "[poisson]3D_prepartitioned_2p"
+    COMMAND "${MPIEXEC_EXECUTABLE}" -n 2 $<TARGET_FILE:Poisson>
+      "-A,OutputDirectory=${CMAKE_CURRENT_BINARY_DIR}/test_outputs/poisson/3D_prepartitioned_2p"
+      "-A,//fem/solution-comparison-file=${CMAKE_CURRENT_BINARY_DIR}/check/poisson_test_ref_sphere_3D.txt"
+      "${CMAKE_CURRENT_BINARY_DIR}/inputs/sphere.3D.prepartitioned.arc"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/meshes/sphere_cut_partitioned")
+
+    set_tests_properties("[poisson]3D_prepartitioned_2p" PROPERTIES PROCESSORS 2)
   endif ()
 
 endif ()
