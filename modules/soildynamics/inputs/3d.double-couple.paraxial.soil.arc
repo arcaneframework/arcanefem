@@ -32,8 +32,8 @@
     <double-couple>
       <north-node-name>dcNorth</north-node-name>
       <south-node-name>dcSouth</south-node-name>
-      <east-node-name>dcEast</east-node-name>
-      <west-node-name>dcWest</west-node-name>
+      <east-node-name>dcWest</east-node-name>
+      <west-node-name>dcEast</west-node-name>
       <method>force-based</method>
       <double-couple-input-file>data/force_loading_dc.txt</double-couple-input-file>
     </double-couple>
