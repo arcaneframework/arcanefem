@@ -241,7 +241,6 @@ _readCaseTables()
     }
   }
 
-  // loop over all double couple boundries
   for (const auto& bs : options()->doubleCouple()) {
     if (bs->method() == "displacement-based") {
       const String enforcementMethod = bs->enforceDirichletMethod();
@@ -254,10 +253,9 @@ _readCaseTables()
       }
     }
 
-    CaseTable* case_table = nullptr;
-    if (bs->doubleCoupleInputFile.isPresent())
-      case_table = readFileAsCaseTable(pm, bs->doubleCoupleInputFile(), 1);
-    m_double_couple_case_table_list.add(Arcane::FemUtils::CaseTableInfo{ bs->doubleCoupleInputFile(), case_table });
+    const auto nodes = _createDoubleCoupleNodeGroups(*bs);
+    CaseTable* case_table = readFileAsCaseTable(pm, bs->doubleCoupleInputFile(), 1);
+    m_double_couple_sources.add(DoubleCoupleSource{ case_table, nodes });
   }
 
   // Row-column elimination needs the original coefficients for each RHS.
@@ -366,38 +364,36 @@ _assembleLinearOperator()
 void FemModuleSoildynamics::
 _assembleBilinearOperator()
 {
+  // Todo: Add GPU assembly for Quad4 and Hexa8 elements. For now, only Tria3 and Tetra4 are supported on GPU.
   info() << "[ArcaneFem-Info] Started module  _assembleBilinearOperator()";
   Real elapsedTime = platform::getRealTime();
 
   if (t <= dt || m_reassemble_dok_matrix) {
-    if (m_matrix_format == "DOK") {
-      if (mesh()->dimension() == 2) {
-        if (m_is_quad4_mesh) {
-          _assembleBilinearOperatorCpu<8>([this](const Cell& cell) { return _computeElementMatrixQuad4(cell); });
-        }
-        else {
-          _assembleBilinearOperatorCpu<6>([this](const Cell& cell) { return _computeElementMatrixTria3(cell); });
-        }
-      }
-      if (mesh()->dimension() == 3) {
-        if (m_is_hexa8_mesh) {
-          _assembleBilinearOperatorCpu<24>([this](const Cell& cell) { return _computeElementMatrixHexa8(cell); });
-        }
-        else{
-          _assembleBilinearOperatorCpu<12>([this](const Cell& cell) { return _computeElementMatrixTetra4(cell); });
-        }
-      }
-    }
-    else if (m_matrix_format == "BSR" || m_matrix_format == "AF-BSR") {
-      if (mesh()->dimension() == 2) {
+    const bool use_bsr = m_matrix_format == "BSR" || m_matrix_format == "AF-BSR";
+    if (m_matrix_format != "DOK" && !use_bsr)
+      ARCANE_FATAL("Unsupported matrix type, only DOK| BSR | AF-BSR is supported.");
+
+    if (use_bsr && !m_is_quad4_mesh && !m_is_hexa8_mesh) {
+      if (mesh()->dimension() == 2)
         _assembleBilinearOperatorTria3Gpu();
-      }
-      if (mesh()->dimension() == 3) {
+      else if (mesh()->dimension() == 3)
         _assembleBilinearOperatorTetra4Gpu();
-      }
     }
     else {
-      ARCANE_FATAL("Unsupported matrix type, only DOK| BSR | AF-BSR is supported.");
+      BSRMatrix* bsr_matrix = nullptr;
+      if (use_bsr) {
+        m_bsr_format.computeSparsity();
+        bsr_matrix = &m_bsr_format.matrix();
+      }
+
+      if (m_is_quad4_mesh)
+        _assembleBilinearOperatorCpu<8>([this](const Cell& cell) { return _computeElementMatrixQuad4(cell); }, bsr_matrix);
+      else if (m_is_hexa8_mesh)
+        _assembleBilinearOperatorCpu<24>([this](const Cell& cell) { return _computeElementMatrixHexa8(cell); }, bsr_matrix);
+      else if (mesh()->dimension() == 2)
+        _assembleBilinearOperatorCpu<6>([this](const Cell& cell) { return _computeElementMatrixTria3(cell); });
+      else if (mesh()->dimension() == 3)
+        _assembleBilinearOperatorCpu<12>([this](const Cell& cell) { return _computeElementMatrixTetra4(cell); });
     }
   }
 
@@ -457,12 +453,13 @@ _assembleBilinearOperatorTetra4Gpu()
  *
  * @tparam N Total DOF size (nodes_per_element × dimensions).
  * @param compute_element_matrix function computing cell's element stiffness matrix.
+ * @param bsr_matrix the matrix to fill when using BSR assembly.
  */
 /*---------------------------------------------------------------------------*/
 
 template <int N>
 void FemModuleSoildynamics::
-_assembleBilinearOperatorCpu(const std::function<RealMatrix<N, N>(const Cell&)>& compute_element_matrix)
+_assembleBilinearOperatorCpu(const std::function<RealMatrix<N, N>(const Cell&)>& compute_element_matrix, BSRMatrix* bsr_matrix)
 {
   const Int32 dim = mesh()->dimension();
   auto node_dof(m_dofs_on_nodes.nodeDoFConnectivityView());
@@ -481,7 +478,10 @@ _assembleBilinearOperatorCpu(const std::function<RealMatrix<N, N>(const Cell&)>&
             for (Int32 j = 0; j < dim; ++j) {
               DoFLocalId dof2 = node_dof.dofId(node2, j);
               Real value = K_e(dim * n1_index + i, dim * n2_index + j);
-              m_linear_system.matrixAddValue(dof1, dof2, value);
+              if (bsr_matrix)
+                bsr_matrix->addValue(dof1, dof2, value);
+              else
+                m_linear_system.matrixAddValue(dof1, dof2, value);
             }
           }
           ++n2_index;

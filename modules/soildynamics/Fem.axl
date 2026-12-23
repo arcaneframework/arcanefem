@@ -87,26 +87,29 @@
       <description>
         Double couple boundary condition
       </description>
-      <extended name = "north-node-name" type = "Arcane::NodeGroup">
+      <extended name = "north-node-name" type = "Arcane::NodeGroup" optional="true">
         <description>
           North node name in the mesh
         </description>
       </extended>
-      <extended name = "south-node-name" type = "Arcane::NodeGroup">
+      <extended name = "south-node-name" type = "Arcane::NodeGroup" optional="true">
         <description>
           South node name in the mesh
         </description>
       </extended>
-      <extended name = "east-node-name" type = "Arcane::NodeGroup">
+      <extended name = "east-node-name" type = "Arcane::NodeGroup" optional="true">
         <description>
           East node name in the mesh
         </description>
       </extended>
-      <extended name = "west-node-name" type = "Arcane::NodeGroup">
+      <extended name = "west-node-name" type = "Arcane::NodeGroup" optional="true">
         <description>
           West node name in the mesh
         </description>
       </extended>
+      <simple name="hypocenter" type="real3" optional="true">
+        <description>Source center (x y z). With all node names omitted, use the closest mesh node as the center and select the best-aligned edge neighbor in each direction.</description>
+      </simple>
     <simple name = "method" type = "string" default="force-based">
       <description>
         Method via which double couple boundary condition is imposed

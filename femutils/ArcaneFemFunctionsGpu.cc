@@ -23,6 +23,143 @@ namespace Arcane::FemUtils::Gpu
 /*---------------------------------------------------------------------------*/
 /*---------------------------------------------------------------------------*/
 
+FixedArray<Int64, 4> BoundaryConditions::
+findDoubleCoupleNodes(IMesh* mesh, Real3 hypocenter, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(queue);
+  ARCANE_CHECK_PTR(mesh);
+
+  const Int32 dimension = mesh->dimension();
+  const Int32 vertical_axis = dimension - 1; // Y in 2D, Z in 3D.
+  const FixedArray<String, 4> directions({ "North", "South", "East", "West" });
+
+  const auto& node_coordinates = mesh->nodesCoordinates();
+  auto* pm = mesh->parallelMng();
+  auto* node_family = mesh->nodeFamily();
+  const NodeInfoListView node_infos(node_family);
+  const NodeGroup owned_nodes = mesh->ownNodes();
+
+  // Search for the closest mesh node to the requested hypocenter on each rank.
+  Real center_distance;
+  {
+    auto command = makeCommand(queue);
+    auto coordinates = Accelerator::viewIn(command, node_coordinates);
+    Accelerator::ReducerMin2<Real> closest(command);
+    command << RUNCOMMAND_ENUMERATE(NodeLocalId, node_id, owned_nodes, closest)
+    {
+      closest.combine(math::squareNormL2(coordinates[node_id] - hypocenter));
+    };
+    // A rank without owned nodes gets the largest Real, which never wins the minimum.
+    center_distance = closest.reducedValue();
+  }
+  center_distance = pm->reduce(Parallel::ReduceMin, center_distance);
+  if (center_distance == FloatInfo<Real>::maxValue())
+    ARCANE_FATAL("Double couple: no mesh node found near hypocenter {0}", hypocenter);
+
+  // Select the global hypocenter node, breaking distance ties by largest node ID.
+  const Real max_distance = center_distance * (1.0 + 1.0e-12);
+  Int64 center_uid;
+  {
+    auto command = makeCommand(queue);
+    auto coordinates = Accelerator::viewIn(command, node_coordinates);
+    Accelerator::ReducerMax2<Int64> closest_uid(command);
+    command << RUNCOMMAND_ENUMERATE(NodeLocalId, node_id, owned_nodes, closest_uid)
+    {
+      // Tolerance: a second kernel may not reproduce the same value to the last bit.
+      if (math::squareNormL2(coordinates[node_id] - hypocenter) <= max_distance)
+        closest_uid.combine(node_infos.uniqueId(node_id).asInt64());
+    };
+    center_uid = closest_uid.reducedValue();
+  }
+  center_uid = pm->reduce(Parallel::ReduceMax, center_uid);
+
+  // Only the cells around the center node are needed to find its edge neighbors.
+  // This is a handful of items, so it runs on the host: no global connectivity
+  // to build and no kernel to launch.
+  Int32 center_local_id = -1; // A local ID of -1 means the item is not present on this rank.
+  node_family->itemsUniqueIdToLocalId(Int32ArrayView(1, &center_local_id), Int64ConstArrayView(1, &center_uid), false);
+  const NodeLocalId center_id(center_local_id);
+
+  FixedArray<Real, 4> scores;
+  FixedArray<Int64, 4> uids({ -1, -1, -1, -1 }); // A unique ID of -1 means no node has been found.
+
+  // The dominant component in the source plane assigns each neighbor to a single
+  // direction. The cosine measures alignment, including any out-of-plane offset.
+  // For each direction keep the best cosine, breaking ties by largest node UID.
+  auto consider = [&](Int32 direction, Int32 axis, Real sign, Real3 offset, Int64 uid) {
+    const Int32 transverse_axis = axis == 0 ? vertical_axis : 0;
+    const Real projection = sign * offset[axis];
+    const Real transverse = math::abs(offset[transverse_axis]);
+    const bool is_in_sector = axis == 0 ? projection > transverse : projection >= transverse;
+    if (projection <= 0.0 || !is_in_sector)
+      return;
+    const Real score = projection / math::normL2(offset);
+    if (score > scores[direction] || (score == scores[direction] && uid > uids[direction])) {
+      scores[direction] = score;
+      uids[direction] = uid;
+    }
+  };
+
+  if (center_local_id != -1) {
+    const NodeLocalIdToNodeConverter nodes(node_family);
+    const Node center_node = nodes[center_id];
+    // A neighbor shared by several cells is visited several times, which is harmless.
+    for (Cell cell : center_node.cells()) {
+      const ItemTypeInfo* type = cell.typeInfo();
+      for (Int32 e = 0, n = type->nbLocalEdge(); e < n; ++e) {
+        const ItemTypeInfo::LocalEdge edge = type->localEdge(e);
+        const NodeLocalId first = cell.nodeId(edge.beginNode());
+        const NodeLocalId second = cell.nodeId(edge.endNode());
+        if (first != center_id && second != center_id)
+          continue;
+        const NodeLocalId node_id = first == center_id ? second : first;
+        const Real3 offset = node_coordinates[node_id] - node_coordinates[center_id];
+        const Int64 uid = node_infos.uniqueId(node_id).asInt64();
+        consider(0, vertical_axis, 1.0, offset, uid); // North
+        consider(1, vertical_axis, -1.0, offset, uid); // South
+        consider(2, 0, 1.0, offset, uid); // East
+        consider(3, 0, -1.0, offset, uid); // West
+      }
+    }
+  }
+
+  // Best score over all ranks, then largest UID among the ranks that reach it.
+  const FixedArray<Real, 4> local_scores = scores;
+  pm->reduce(Parallel::ReduceMax, scores.view());
+  for (Int32 i = 0; i < directions.size(); ++i) {
+    if (scores[i] <= 0.0)
+      ARCANE_FATAL("Double couple: center node UID {0} has no edge neighbor in the {1} direction",
+                   center_uid, directions[i]);
+    if (local_scores[i] != scores[i])
+      uids[i] = -1; // Never wins the maximum.
+  }
+  pm->reduce(Parallel::ReduceMax, uids.view());
+
+  FixedArray<Int32, 4> local_ids;
+  node_family->itemsUniqueIdToLocalId(local_ids.view(), uids.view(), false);
+  FixedArray<Real3, 5> selected_coordinates;
+  if (center_local_id != -1 && node_infos.isOwn(center_id))
+    selected_coordinates[4] = node_coordinates[center_id];
+
+  for (Int32 i = 0; i < uids.size(); ++i) {
+    const NodeLocalId node_id(local_ids[i]);
+    if (local_ids[i] != -1 && node_infos.isOwn(node_id))
+      selected_coordinates[i] = node_coordinates[node_id];
+  }
+
+  pm->reduce(Parallel::ReduceSum, selected_coordinates.view());
+  auto* trace = mesh->traceMng();
+  trace->info() << "Double couple: requested hypocenter " << hypocenter
+                << ", center node UID " << center_uid << " at " << selected_coordinates[4];
+  for (Int32 i = 0; i < directions.size(); ++i)
+    trace->info() << "Double couple " << directions[i] << ": node UID " << uids[i]
+                  << " at " << selected_coordinates[i];
+  return uids;
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
 void BoundaryConditionsHelpers::
 applyDirichletToNodeGroupRhsOnly(const Int32 dof_index, Real value, RunQueue* queue, IMesh* mesh,
                                  DoFLinearSystem& linear_system,

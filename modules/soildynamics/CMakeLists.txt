@@ -217,6 +217,86 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_PETSC)
         -A,//fem/solution-comparison-file=check/test_2D_transient_traction.txt
         inputs/transient-traction.arc)
   endif ()
+
+  arcanefem_add_full_test(NAME 2d_double-couple_paraxial_hypocenter_petsc-direct
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/test_paraxial_results.txt
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/double-couple.paraxial.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 2d_double-couple_paraxial_quad_hypocenter_petsc-direct
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/test_paraxial_quad_results.txt
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/double-couple.paraxial.quad.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 2d_double-couple_paraxial_body-force_hypocenter_petsc-direct
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/test_paraxial_body-force_results.txt
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/double-couple.paraxial.body-force.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 2d_double-couple_paraxial_body-force_quad_hypocenter_petsc-direct
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/test_paraxial_body-force_quad_results.txt
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/double-couple.paraxial.body-force.quad.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 2d_double-couple_paraxial_soil_hypocenter_petsc-direct
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/test_paraxial_soil_results.txt
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/double-couple.paraxial.soil.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 2d_double-couple_paraxial_soil_quad_hypocenter_petsc-direct
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/test_paraxial_soil_quad_results.txt
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/double-couple.paraxial.soil.quad.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 3d_double-couple_paraxial_soil_hypocenter_petsc-direct
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/3d_test_paraxial_double_couple.txt
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/3d.double-couple.paraxial.soil.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 3d_double-couple_paraxial_soil_hexa_hypocenter_petsc-direct
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/3d_test_paraxial_double_couple.hexa.txt
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/3d.double-couple.paraxial.soil.hexa.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 3d_all-conditions_hypocenter_petsc-direct
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/3d.all-conditions.txt
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/3d.all-conditions.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 3d_all-conditions_hexa_hypocenter_petsc-direct
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/3d.all-conditions.hexa.txt
+      ${SOLVER_PETSC_DIRECT_CG}
+      inputs/3d.all-conditions.hexa.hypocenter.arc)
 endif ()
 
 if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
@@ -235,6 +315,7 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
   arcanefem_add_seq_test(NAME 2d_double-couple_paraxial_quad
     COMMAND ./Soildynamics
     ARGS
+      -A,//fem/solution-comparison-file=check/test_paraxial_quad_results.txt
       inputs/double-couple.paraxial.quad.arc)
 
   arcanefem_add_seq_test(NAME 2d_double-couple_paraxial_body-force
@@ -247,12 +328,14 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
   arcanefem_add_seq_test(NAME 2d_double-couple_paraxial_body-force_quad
     COMMAND ./Soildynamics
     ARGS
+      -A,//fem/solution-comparison-file=check/test_paraxial_body-force_quad_results.txt
       -A,//fem/linear-system/solver-backend=hypre
       inputs/double-couple.paraxial.body-force.quad.arc)
 
   arcanefem_add_seq_test(NAME 2d_double-couple_paraxial_soil
     COMMAND ./Soildynamics
     ARGS
+      -A,//fem/solution-comparison-file=check/test_paraxial_soil_results.txt
       inputs/double-couple.paraxial.soil.arc)
 
   arcanefem_add_seq_test(NAME 3d_double-couple_paraxial_soil
@@ -272,16 +355,19 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
   arcanefem_add_seq_test(NAME 2d_double-couple_paraxial_soil_quad
     COMMAND ./Soildynamics
     ARGS
+      -A,//fem/solution-comparison-file=check/test_paraxial_soil_quad_results.txt
       inputs/double-couple.paraxial.soil.quad.arc)
 
   arcanefem_add_seq_test(NAME 3d_all-conditions
     COMMAND ./Soildynamics
     ARGS
+      -A,//fem/solution-comparison-file=check/3d.all-conditions.txt
       inputs/3d.all-conditions.arc)
 
   arcanefem_add_seq_test(NAME 3d_all-conditions_hexa
     COMMAND ./Soildynamics
     ARGS
+      -A,//fem/solution-comparison-file=check/3d.all-conditions.hexa.txt
       inputs/3d.all-conditions.hexa.arc)
 
   arcanefem_add_full_test(NAME 2d_semi-circle_const_traction_pointbc_bsr
@@ -477,4 +563,84 @@ if (FEMUTILS_HAS_SOLVER_BACKEND_HYPRE)
       ARGS
         inputs/3d.all-conditions.arc)
   endif ()
+
+  arcanefem_add_full_test(NAME 2d_double-couple_paraxial_hypocenter_hypre
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/test_paraxial_results.txt
+      ${SOLVER_HYPRE_CG}
+      inputs/double-couple.paraxial.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 2d_double-couple_paraxial_quad_hypocenter_hypre
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/test_paraxial_quad_results.txt
+      ${SOLVER_HYPRE_CG}
+      inputs/double-couple.paraxial.quad.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 2d_double-couple_paraxial_body-force_hypocenter_hypre
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/test_paraxial_body-force_results.txt
+      ${SOLVER_HYPRE_CG}
+      inputs/double-couple.paraxial.body-force.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 2d_double-couple_paraxial_body-force_quad_hypocenter_hypre
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/test_paraxial_body-force_quad_results.txt
+      ${SOLVER_HYPRE_CG}
+      inputs/double-couple.paraxial.body-force.quad.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 2d_double-couple_paraxial_soil_hypocenter_hypre
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/test_paraxial_soil_results.txt
+      ${SOLVER_HYPRE_CG}
+      inputs/double-couple.paraxial.soil.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 2d_double-couple_paraxial_soil_quad_hypocenter_hypre
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/test_paraxial_soil_quad_results.txt
+      ${SOLVER_HYPRE_CG}
+      inputs/double-couple.paraxial.soil.quad.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 3d_double-couple_paraxial_soil_hypocenter_hypre
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/3d_test_paraxial_double_couple.txt
+      ${SOLVER_HYPRE_CG}
+      inputs/3d.double-couple.paraxial.soil.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 3d_double-couple_paraxial_soil_hexa_hypocenter_hypre
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/3d_test_paraxial_double_couple.hexa.txt
+      ${SOLVER_HYPRE_CG}
+      inputs/3d.double-couple.paraxial.soil.hexa.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 3d_all-conditions_hypocenter_hypre
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/3d.all-conditions.txt
+      ${SOLVER_HYPRE_CG}
+      inputs/3d.all-conditions.hypocenter.arc)
+
+  arcanefem_add_full_test(NAME 3d_all-conditions_hexa_hypocenter_hypre
+    COMMAND ./Soildynamics
+    ARGS
+      -A,//fem/matrix-format=BSR
+      -A,//fem/solution-comparison-file=check/3d.all-conditions.hexa.txt
+      ${SOLVER_HYPRE_CG}
+      inputs/3d.all-conditions.hexa.hypocenter.arc)
 endif ()

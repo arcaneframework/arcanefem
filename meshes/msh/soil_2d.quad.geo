@@ -20,7 +20,7 @@
      This is a Gmsh .geo file which produces a 2D soildynamics mesh which
      includes four points for applying the point source.
 
-     compile-run: gmsh -2 -format msh41  soil_2d.quad.geo
+     compile-run: gmsh -2 -format msh41 -bin soil_2d.quad.geo
 
 *******************************************************************************/
 
@@ -89,13 +89,40 @@ Line(4) = {1, 9};     // right
 //==============================================================================
 
 Curve Loop(1) = {4, 2, 3, -1};
-Plane Surface(1) = {1};
-
-//==============================================================================
-// ---- embed double couple points----
-//==============================================================================
-
-Point{13, 11, 14, 12} In Surface{1};
+// Four transfinite quads preserve the center-to-source edges during recombination.
+sourceX = DCSouthXCord*s;
+sourceY = DCSouthYCord*s + lcDC/2;
+sourceArm = lcDC/2;
+Point(15) = {sourceX, sourceY, 0, sourceArm};
+Point(16) = {sourceX + sourceArm, sourceY + sourceArm, 0, sourceArm};
+Point(17) = {sourceX - sourceArm, sourceY + sourceArm, 0, sourceArm};
+Point(18) = {sourceX - sourceArm, sourceY - sourceArm, 0, sourceArm};
+Point(19) = {sourceX + sourceArm, sourceY - sourceArm, 0, sourceArm};
+Line(5) = {15, 14};
+Line(6) = {15, 12};
+Line(7) = {15, 13};
+Line(8) = {15, 11};
+Line(9) = {14, 16};
+Line(10) = {16, 12};
+Line(11) = {12, 17};
+Line(12) = {17, 13};
+Line(13) = {13, 18};
+Line(14) = {18, 11};
+Line(15) = {11, 19};
+Line(16) = {19, 14};
+Curve Loop(2) = {9:16};
+Plane Surface(1) = {1, 2};
+Curve Loop(3) = {5, 9, 10, -6};
+Plane Surface(2) = {3};
+Curve Loop(4) = {6, 11, 12, -7};
+Plane Surface(3) = {4};
+Curve Loop(5) = {7, 13, 14, -8};
+Plane Surface(4) = {5};
+Curve Loop(6) = {8, 15, 16, -5};
+Plane Surface(5) = {6};
+Transfinite Curve {5:16} = 2;
+Transfinite Surface {2:5};
+Recombine Surface {1:5};
 
 //==============================================================================
 // ---- mesh physical groups ----
@@ -105,17 +132,16 @@ Physical Curve("surfaceLeft", 7) = {4};
 Physical Curve("surfaceTop", 8) = {1};
 Physical Curve("surfaceRight", 9) = {3};
 Physical Curve("surfaceBottom", 10) = {2};
-Physical Surface("volume", 13) = {1};
-Physical Point("DcNorthPointCord", 14) = {12};
-Physical Point("DcSouthPointCord", 15) = {11};
-Physical Point("DcEastPointCord", 16) = {14};
-Physical Point("DcWestPointCord", 17) = {13};
+Physical Surface("volume", 13) = {1:5};
+Physical Point("DcNorthPointCord", 114) = {12};
+Physical Point("DcSouthPointCord", 115) = {11};
+Physical Point("DcEastPointCord", 116) = {14};
+Physical Point("DcWestPointCord", 117) = {13};
 
 //==============================================================================
 // ---- msh version imposed ----
 //==============================================================================
 
 Mesh.MshFileVersion = 4.1;
-Mesh.Algorithm = 11;
-
-
+Mesh.Algorithm = 6;
+Mesh.RecombinationAlgorithm = 1;

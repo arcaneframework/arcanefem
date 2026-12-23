@@ -20,7 +20,7 @@
      This is a Gmsh .geo file which produces a 2D soildynamics mesh which
      includes four points for applying the point source.
 
-     compile-run: gmsh -2 -format msh41  soil_2d.geo
+     compile-run: gmsh -2 -format msh41 -bin soil_2d.geo
 
 *******************************************************************************/
 
@@ -115,10 +115,10 @@ Physical Curve("surfaceBottom", 10) = {2};
 Physical Curve("fault1", 11) = {6};
 Physical Curve("fault2", 12) = {5};
 Physical Surface("volume", 13) = {1};
-Physical Point("DcNorthPointCord", 14) = {12};
-Physical Point("DcSouthPointCord", 15) = {11};
-Physical Point("DcEastPointCord", 16) = {14};
-Physical Point("DcWestPointCord", 17) = {13};
+Physical Point("DcNorthPointCord", 114) = {12};
+Physical Point("DcSouthPointCord", 115) = {11};
+Physical Point("DcEastPointCord", 116) = {14};
+Physical Point("DcWestPointCord", 117) = {13};
 
 //==============================================================================
 // ---- msh version imposed ----

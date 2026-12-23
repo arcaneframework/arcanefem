@@ -21,7 +21,9 @@
 #include <arcane/ItemGroup.h>
 #include <arcane/ICaseMng.h>
 #include <arcane/CaseTable.h>
+#include <arcane/utils/FixedArray.h>
 #include <arcane/utils/PlatformUtils.h>
+#include <arcane/utils/Real3.h>
 #include <arcane/accelerator/core/IAcceleratorMng.h>
 #include <arcane/accelerator/core/RunQueue.h>
 
@@ -65,8 +67,8 @@ class FemModuleSoildynamics
   {
     for( const CaseTableInfo&  t : m_traction_case_table_list )
       delete t.case_table;
-    for( const CaseTableInfo&  t : m_double_couple_case_table_list )
-      delete t.case_table;
+    for (const auto& source : m_double_couple_sources)
+      delete source.case_table;
   }
 
  public:
@@ -78,6 +80,7 @@ class FemModuleSoildynamics
  void _assembleBilinearOperatorTria3Gpu();
  void _assembleBilinearOperatorTetra4Gpu();
  void _assembleDirichletsGpu();
+ void _applyDoubleCouple(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
 
  private:
 
@@ -126,7 +129,14 @@ class FemModuleSoildynamics
 
   // List of CaseTable for traction boundary conditions
   UniqueArray<CaseTableInfo> m_traction_case_table_list;
-  UniqueArray<CaseTableInfo> m_double_couple_case_table_list;
+
+  // List of double-couple sources with associated CaseTable and NodeGroup
+  struct DoubleCoupleSource
+  {
+    CaseTable* case_table;
+    FixedArray<NodeGroup, 4> nodes; // North, South, East, West.
+  };
+  UniqueArray<DoubleCoupleSource> m_double_couple_sources;
 
  private:
 
@@ -137,9 +147,10 @@ class FemModuleSoildynamics
   void _assembleBilinearOperator();
   void _solve();
   void _assembleLinearOperator();
-  void _applyDirichletBoundaryConditions();
   void _validateResults();
   void _readCaseTables();
+
+  FixedArray<NodeGroup, 4> _createDoubleCoupleNodeGroups(const CaseOptionsFem::CaseOptionDoubleCoupleValue& source);
 
   RealMatrix<4, 4> _computeParaxialElementMatrixEdge2(Face face);
   RealMatrix<6, 6> _computeElementMatrixTria3(Cell cell);
@@ -150,7 +161,6 @@ class FemModuleSoildynamics
   RealMatrix<24, 24> _computeElementMatrixHexa8(Cell cell);
 
   void _applyTraction(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
-  void _applyDoubleCouple(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
   void _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof, BSRMatrix* bsr_matrix = nullptr);
   void _applySourceTerm(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
   void _applySourceTermTria3(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
@@ -160,7 +170,8 @@ class FemModuleSoildynamics
   void _applyDirichlet(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
 
   template <int N>
-  void _assembleBilinearOperatorCpu(const std::function<RealMatrix<N, N>(const Cell&)>& compute_element_matrix);
+  void _assembleBilinearOperatorCpu(const std::function<RealMatrix<N, N>(const Cell&)>& compute_element_matrix,
+                                    BSRMatrix* bsr_matrix = nullptr);
 };
 
 #endif
