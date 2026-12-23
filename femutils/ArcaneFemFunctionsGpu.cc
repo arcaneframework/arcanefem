@@ -59,90 +59,80 @@ findDoubleCoupleNodes(IMesh* mesh, Real3 hypocenter, RunQueue* queue)
 
   // Select the global hypocenter node, breaking distance ties by smallest node ID.
   Int64 center_uid = missing_uid;
+  const Real max_distance = center_distance * (1.0 + 1.0e-12);
   if (!owned_nodes.empty()) {
     auto command = makeCommand(queue);
     auto coordinates = Accelerator::viewIn(command, node_coordinates);
     Accelerator::ReducerMin2<Int64> closest_uid(command);
     command << RUNCOMMAND_ENUMERATE(NodeLocalId, node_id, owned_nodes, closest_uid)
     {
-      if (math::squareNormL2(coordinates[node_id] - hypocenter) == center_distance)
+      // Tolerance: a second kernel may not reproduce the same value to the last bit.
+      if (math::squareNormL2(coordinates[node_id] - hypocenter) <= max_distance)
         closest_uid.combine(node_infos.uniqueId(node_id).asInt64());
     };
     center_uid = closest_uid.reducedValue();
   }
   center_uid = pm->reduce(Parallel::ReduceMin, center_uid);
 
-  // Use node-to-node edge connectivity to find the best North, South, East, and West neighbors.
-  Int32 center_local_id;
+  // Only the cells around the center node are needed to find its edge neighbors.
+  // This is a handful of items, so it runs on the host: no global connectivity
+  // to build and no kernel to launch.
+  Int32 center_local_id = NULL_ITEM_LOCAL_ID;
   node_family->itemsUniqueIdToLocalId(Int32ArrayView(1, &center_local_id), Int64ConstArrayView(1, &center_uid), false);
   const NodeLocalId center_id(center_local_id);
-  auto edge_connectivity = MeshUtils::computeNodeNodeViaEdgeConnectivity(mesh, "ArcaneFemDoubleCoupleEdgeNeighbors");
-  const IndexedNodeNodeConnectivityView connectivity = edge_connectivity->view();
-  const Int32 nb_neighbors = center_local_id == NULL_ITEM_LOCAL_ID ? 0 : connectivity.nbNode(center_id);
+
+  FixedArray<Real, 4> scores;
+  FixedArray<Int64, 4> uids({ missing_uid, missing_uid, missing_uid, missing_uid });
 
   // The dominant component in the source plane assigns each neighbor to a single
   // direction. The cosine measures alignment, including any out-of-plane offset.
-  auto alignment = [=] ARCCORE_HOST_DEVICE(Real3 offset, Int32 axis, Real sign) {
+  // For each direction keep the best cosine, breaking ties by smallest node UID.
+  auto consider = [&](Int32 direction, Int32 axis, Real sign, Real3 offset, Int64 uid) {
     const Int32 transverse_axis = axis == 0 ? vertical_axis : 0;
     const Real projection = sign * offset[axis];
     const Real transverse = math::abs(offset[transverse_axis]);
     const bool is_in_sector = axis == 0 ? projection > transverse : projection >= transverse;
-    if (projection > 0.0 && is_in_sector)
-      return projection / math::normL2(offset);
-    return 0.0;
+    if (projection <= 0.0 || !is_in_sector)
+      return;
+    const Real score = projection / math::normL2(offset);
+    if (score > scores[direction] || (score == scores[direction] && uid < uids[direction])) {
+      scores[direction] = score;
+      uids[direction] = uid;
+    }
   };
 
-  FixedArray<Real, 4> scores;
-  if (nb_neighbors != 0) {
-    auto command = makeCommand(queue);
-    auto coordinates = Accelerator::viewIn(command, node_coordinates);
-    Accelerator::ReducerMax2<Real> north(command), south(command), east(command), west(command);
-    command << RUNCOMMAND_LOOP1(iter, nb_neighbors, north, south, east, west)
-    {
-      const auto [i] = iter();
-      const Real3 offset = coordinates[connectivity.nodeId(center_id, i)] - coordinates[center_id];
-      north.combine(alignment(offset, vertical_axis, 1.0));
-      south.combine(alignment(offset, vertical_axis, -1.0));
-      east.combine(alignment(offset, 0, 1.0));
-      west.combine(alignment(offset, 0, -1.0));
-    };
-    scores = { north.reducedValue(), south.reducedValue(), east.reducedValue(), west.reducedValue() };
+  if (center_local_id != NULL_ITEM_LOCAL_ID) {
+    const NodeLocalIdToNodeConverter nodes(node_family);
+    const Node center_node = nodes[center_id];
+    // A neighbor shared by several cells is visited several times, which is harmless.
+    for (Cell cell : center_node.cells()) {
+      const ItemTypeInfo* type = cell.typeInfo();
+      for (Int32 e = 0, n = type->nbLocalEdge(); e < n; ++e) {
+        const ItemTypeInfo::LocalEdge edge = type->localEdge(e);
+        const NodeLocalId first = cell.nodeId(edge.beginNode());
+        const NodeLocalId second = cell.nodeId(edge.endNode());
+        if (first != center_id && second != center_id)
+          continue;
+        const NodeLocalId node_id = first == center_id ? second : first;
+        const Real3 offset = node_coordinates[node_id] - node_coordinates[center_id];
+        const Int64 uid = node_infos.uniqueId(node_id).asInt64();
+        consider(0, vertical_axis, 1.0, offset, uid); // North
+        consider(1, vertical_axis, -1.0, offset, uid); // South
+        consider(2, 0, 1.0, offset, uid); // East
+        consider(3, 0, -1.0, offset, uid); // West
+      }
+    }
   }
+
+  // Best score over all ranks, then smallest UID among the ranks that reach it.
+  const FixedArray<Real, 4> local_scores = scores;
   pm->reduce(Parallel::ReduceMax, scores.view());
   for (Int32 i = 0; i < directions.size(); ++i) {
     if (scores[i] <= 0.0)
       ARCANE_FATAL("Double couple: center node UID {0} has no edge neighbor in the {1} direction",
                    center_uid, directions[i]);
-  }
-
-  FixedArray<Int64, 4> uids({ missing_uid, missing_uid, missing_uid, missing_uid });
-  Int64& NorthId = uids[0];
-  Int64& SouthId = uids[1];
-  Int64& EastId = uids[2];
-  Int64& WestId = uids[3];
-  if (nb_neighbors != 0) {
-    auto command = makeCommand(queue);
-    auto coordinates = Accelerator::viewIn(command, node_coordinates);
-    Accelerator::ReducerMin2<Int64> north(command), south(command), east(command), west(command);
-    command << RUNCOMMAND_LOOP1(iter, nb_neighbors, north, south, east, west)
-    {
-      const auto [i] = iter();
-      const NodeLocalId node_id = connectivity.nodeId(center_id, i);
-      const Real3 offset = coordinates[node_id] - coordinates[center_id];
-      const Int64 uid = node_infos.uniqueId(node_id).asInt64();
-      if (alignment(offset, vertical_axis, 1.0) == scores[0])
-        north.combine(uid);
-      if (alignment(offset, vertical_axis, -1.0) == scores[1])
-        south.combine(uid);
-      if (alignment(offset, 0, 1.0) == scores[2])
-        east.combine(uid);
-      if (alignment(offset, 0, -1.0) == scores[3])
-        west.combine(uid);
-    };
-    NorthId = north.reducedValue();
-    SouthId = south.reducedValue();
-    EastId = east.reducedValue();
-    WestId = west.reducedValue();
+    if (local_scores[i] != scores[i])
+      uids[i] = missing_uid;
   }
   pm->reduce(Parallel::ReduceMin, uids.view());
 
