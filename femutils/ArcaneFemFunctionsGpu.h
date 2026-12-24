@@ -261,6 +261,29 @@ computeNormalTriangle(FaceLocalId face_lid,
 }
 
 /*---------------------------------------------------------------------------*/
+/**
+ * @brief Computes the unit normal of a quadrilateral face using Newell's method.
+ */
+/*---------------------------------------------------------------------------*/
+
+ARCCORE_HOST_DEVICE inline Real3
+computeNormalQuad(FaceLocalId face_lid,
+                  const IndexedFaceNodeConnectivityView& fn_cv,
+                  const Accelerator::VariableNodeReal3InView& in_node_coord)
+{
+  Real3 normal = Real3::zero();
+  const Int32 nb_node = fn_cv.nbNode(face_lid);
+  for (Int32 i = 0; i < nb_node; ++i) {
+    const Real3 current = in_node_coord[fn_cv.nodeId(face_lid, i)];
+    const Real3 next = in_node_coord[fn_cv.nodeId(face_lid, (i + 1) % nb_node)];
+    normal.x += (current.y - next.y) * (current.z + next.z);
+    normal.y += (current.z - next.z) * (current.x + next.x);
+    normal.z += (current.x - next.x) * (current.y + next.y);
+  }
+  return normal / normal.normL2();
+}
+
+/*---------------------------------------------------------------------------*/
 /*---------------------------------------------------------------------------*/
 
 } // namespace Arcane::FemUtils::Gpu::MeshOperation
