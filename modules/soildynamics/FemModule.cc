@@ -437,7 +437,6 @@ _assembleLinearOperator()
 void FemModuleSoildynamics::
 _assembleBilinearOperator()
 {
-  // Todo: Add GPU assembly for Quad4 and Hexa8 elements. For now, only Tria3 and Tetra4 are supported on GPU.
   info() << "[ArcaneFem-Info] Started module  _assembleBilinearOperator()";
   Real elapsedTime = platform::getRealTime();
 
@@ -446,8 +445,13 @@ _assembleBilinearOperator()
     if (m_matrix_format != "DOK" && !use_bsr)
       ARCANE_FATAL("Unsupported matrix type, only DOK| BSR | AF-BSR is supported.");
 
-    if (use_bsr && !m_is_quad4_mesh && !m_is_hexa8_mesh) {
-      if (mesh()->dimension() == 2)
+    const bool use_gpu = acceleratorMng()->defaultQueue()->isAcceleratorPolicy();
+    if (use_bsr && (use_gpu || (!m_is_quad4_mesh && !m_is_hexa8_mesh))) {
+      if (m_is_quad4_mesh)
+        _assembleBilinearOperatorQuad4Gpu();
+      else if (m_is_hexa8_mesh)
+        _assembleBilinearOperatorHexa8Gpu();
+      else if (mesh()->dimension() == 2)
         _assembleBilinearOperatorTria3Gpu();
       else if (mesh()->dimension() == 3)
         _assembleBilinearOperatorTetra4Gpu();
@@ -516,6 +520,45 @@ _assembleBilinearOperatorTetra4Gpu()
     m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 node_lid) { return computeElementVectorTetra4Gpu(cell_lid, cn_cv, in_node_coord, c0_copy, c1_copy, c2_copy, node_lid); });
 }
 
+/*---------------------------------------------------------------------------*/
+void FemModuleSoildynamics::
+_assembleBilinearOperatorQuad4Gpu()
+{
+  auto cell_node = UnstructuredMeshConnectivityView(mesh()).cellNode();
+  auto command = makeCommand(acceleratorMng()->defaultQueue());
+  auto coordinates = ax::viewIn(command, m_node_coord);
+  const Real c0_copy = c0;
+  const Real c1_copy = c1;
+  const Real c2_copy = c2;
+
+  m_bsr_format.computeSparsity();
+  if (m_matrix_format == "BSR")
+    m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixQuad4Gpu(cell_lid, cell_node, coordinates, c0_copy, c1_copy, c2_copy); });
+  else
+    m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 row_node) { return computeElementVectorQuad4Gpu(cell_lid, cell_node, coordinates, c0_copy, c1_copy, c2_copy, row_node); });
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void FemModuleSoildynamics::
+_assembleBilinearOperatorHexa8Gpu()
+{
+  auto cell_node = UnstructuredMeshConnectivityView(mesh()).cellNode();
+  auto command = makeCommand(acceleratorMng()->defaultQueue());
+  auto coordinates = ax::viewIn(command, m_node_coord);
+  const Real c0_copy = c0;
+  const Real c1_copy = c1;
+  const Real c2_copy = c2;
+
+  m_bsr_format.computeSparsity();
+  if (m_matrix_format == "BSR")
+    m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixHexa8Gpu(cell_lid, cell_node, coordinates, c0_copy, c1_copy, c2_copy); });
+  else
+    m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 row_node) { return computeElementVectorHexa8Gpu(cell_lid, cell_node, coordinates, c0_copy, c1_copy, c2_copy, row_node); });
+}
+
+/*---------------------------------------------------------------------------*/
 /*---------------------------------------------------------------------------*/
 /**
  * @brief Assembles the FEM bilinear operator on CPU.
