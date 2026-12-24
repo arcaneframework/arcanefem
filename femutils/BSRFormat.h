@@ -115,6 +115,8 @@ class BSRMatrix
 
  private:
 
+  void _toCsrCpu(CsrFormat* csr_matrix);
+
   NumArray<Real, MDDim1>& _values() { return m_values; }
   NumArray<Int32, MDDim1>& _columns() { return m_columns; }
   NumArray<Int32, MDDim1>& _rowsIndex() { return m_rows_index; }

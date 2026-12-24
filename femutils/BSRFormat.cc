@@ -109,7 +109,7 @@ findValueIndex(DoFLocalId row, DoFLocalId col) const
 /*---------------------------------------------------------------------------*/
 /*---------------------------------------------------------------------------*/
 void BSRMatrix::
-toCsr(CsrFormat* csr_matrix)
+_toCsrCpu(CsrFormat* csr_matrix)
 {
   info() << "[BSRFormat-Info] Convert matrix to CSR";
   auto startTime = platform::getRealTime();
@@ -168,6 +168,60 @@ toCsr(CsrFormat* csr_matrix)
   // NOTE: If we don't want to keep bsr matrix coefficients we could move the data instead of copying it.
   csr_matrix->m_matrix_value = m_values;
   info() << std::left << std::setw(40) << "[BsrMatrix-Timer] convert-bsr-to-csr" << " = " << (platform::getRealTime() - startTime);
+  csr_matrix->checkValid();
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void BSRMatrix::
+toCsr(CsrFormat* csr_matrix)
+{
+  // The GPU path copies values directly when they are already in CSR order.
+  if (!m_queue.isAcceleratorPolicy() || (m_order_values_per_block && m_nb_block != 1)) {
+    _toCsrCpu(csr_matrix);
+    return;
+  }
+
+  info() << "[BSRFormat-Info] Convert matrix to CSR on GPU";
+  const Real start_time = platform::getRealTime();
+  const Int32 block_size = m_nb_block;
+  const Int32 nb_rows = m_nb_row * block_size;
+  const Int32 nb_values = m_nb_non_zero_value;
+
+  csr_matrix->initialize(nullptr, nb_values, nb_rows, m_queue);
+
+  auto command = makeCommand(m_queue);
+  auto bsr_rows = viewIn(command, m_rows_index);
+  auto bsr_columns = viewIn(command, m_columns);
+  auto csr_rows = viewOut(command, csr_matrix->m_matrix_row);
+  auto csr_columns = viewOut(command, csr_matrix->m_matrix_column);
+
+  command << RUNCOMMAND_LOOP1(iter, nb_rows + 1)
+  {
+    auto [row] = iter();
+    if (row == nb_rows) {
+      csr_rows[row] = nb_values;
+      return;
+    }
+
+    const Int32 block_row = row / block_size;
+    const Int32 component = row % block_size;
+    const Int32 block_begin = bsr_rows[block_row];
+    const Int32 block_end = bsr_rows[block_row + 1];
+    Int32 offset = block_size * (block_size * block_begin + component * (block_end - block_begin));
+    csr_rows[row] = offset;
+
+    for (Int32 block = block_begin; block < block_end; ++block) {
+      const Int32 first_column = bsr_columns[block] * block_size;
+      for (Int32 j = 0; j < block_size; ++j)
+        csr_columns[offset++] = first_column + j;
+    }
+  };
+
+  csr_matrix->m_matrix_value.copy(m_values, &m_queue);
+  m_queue.barrier();
+  info() << std::left << std::setw(40) << "[BsrMatrix-Timer] convert-bsr-to-csr" << " = " << (platform::getRealTime() - start_time);
   csr_matrix->checkValid();
 }
 
