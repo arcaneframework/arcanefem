@@ -222,7 +222,7 @@ toCsr(CsrFormat* csr_matrix)
   csr_matrix->m_matrix_value.copy(m_values, &m_queue);
   m_queue.barrier();
   info() << std::left << std::setw(40) << "[BsrMatrix-Timer] convert-bsr-to-csr" << " = " << (platform::getRealTime() - start_time);
-  csr_matrix->checkValid();
+  csr_matrix->checkValid(m_queue);
 }
 
 /*---------------------------------------------------------------------------*/
@@ -418,6 +418,7 @@ initialize(IMesh* mesh, Int32 nb_dof, bool does_linear_system_use_csr, bool use_
   Int32 nb_non_zero_value = (m_nb_dof * m_nb_dof) * (nb_col);
 
   m_use_csr_in_linear_system = does_linear_system_use_csr;
+  m_has_cached_csr_sparsity = false;
   bool order_values_per_block = !does_linear_system_use_csr;
   m_bsr_matrix.initialize(nb_non_zero_value, nb_col, nb_node, m_nb_dof, order_values_per_block);
   m_use_atomic_free = use_atomic_free;
@@ -436,7 +437,17 @@ toLinearSystem(DoFLinearSystem& linear_system)
     if (!linear_system.hasSetCSRValues())
       ARCANE_THROW(ArgumentException, "BSRFormat(toLinearSystem): Linear system was set to use CSR but is incompatible");
 
-    m_bsr_matrix.toCsr(&m_csr_matrix);
+    const bool constant_sparsity = linear_system.isMatrixSparsityConstant();
+    if (constant_sparsity && m_has_cached_csr_sparsity) {
+      // The solver can change CSR coefficients during boundary-condition elimination.
+      // Refresh them from BSR while keeping the row offsets and column indices.
+      m_csr_matrix.m_matrix_value.copy(m_bsr_matrix._values(), &m_queue);
+      m_queue.barrier();
+    }
+    else {
+      m_bsr_matrix.toCsr(&m_csr_matrix);
+      m_has_cached_csr_sparsity = constant_sparsity;
+    }
 
     info() << "[BsrMatrix-Info] Set CSR values into linear_system";
     CSRFormatView csr_view(m_csr_matrix.view());
@@ -616,6 +627,7 @@ computeNeighborsAtomicFree(SmallSpan<Int32>& neighbors_ss)
 void BSRFormat::
 computeRowIndexAtomicFree()
 {
+  m_has_cached_csr_sparsity = false;
   auto mem_ressource = m_queue.memoryRessource();
   NumArray<Int32, MDDim1> neighbors(mem_ressource);
 
@@ -639,6 +651,7 @@ computeRowIndexAtomicFree()
 void BSRFormat::
 computeColumnsAtomicFree()
 {
+  m_has_cached_csr_sparsity = false;
   auto command = makeCommand(m_queue);
   auto inout_columns = viewInOut(command, m_bsr_matrix._columns());
   auto row_index = m_bsr_matrix._rowsIndex().to1DSmallSpan();
@@ -973,6 +986,7 @@ computeNeighbors(Int32 edges_per_element, Int64 nb_edge_total, NumArray<Int32, M
 void BSRFormat::
 computeRowIndex(Int32 edges_per_element, Int64 nb_edge_total, SmallSpan<UInt64>& sorted_edges_ss)
 {
+  m_has_cached_csr_sparsity = false;
   auto mem_ressource = m_queue.memoryRessource();
   NumArray<Int32, MDDim1> neighbors(mem_ressource);
   Int32 nb_node = m_mesh->nbNode();
@@ -994,6 +1008,7 @@ computeRowIndex(Int32 edges_per_element, Int64 nb_edge_total, SmallSpan<UInt64>&
 void BSRFormat::
 computeColumns(Int32 edges_per_element, Int64 nb_edge_total, SmallSpan<uint64_t>& sorted_edges_ss)
 {
+  m_has_cached_csr_sparsity = false;
   auto nb_node = m_mesh->nbNode();
 
   {

@@ -245,6 +245,7 @@ class BSRFormat
 
   bool m_use_csr_in_linear_system = false;
   bool m_use_atomic_free = false;
+  bool m_has_cached_csr_sparsity = false;
 
   BSRMatrix m_bsr_matrix;
   CsrFormat m_csr_matrix;
