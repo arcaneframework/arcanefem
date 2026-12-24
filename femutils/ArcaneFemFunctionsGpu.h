@@ -988,6 +988,9 @@ class BoundaryConditions
 
 };
 
+//! Reads the constant traction components specified for this boundary condition.
+bool readTraction(BC::ITractionBoundaryCondition* bs, Int32 dimension, Real3& traction);
+
 class BoundaryConditions2D
 {
  public:
@@ -1065,9 +1068,17 @@ class BoundaryConditions2D
                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
                                     IMesh* mesh, Accelerator::RunQueue* queue);
 
+  static void applyTractionToRhsTria3(const FaceGroup& group, Real3 traction, const FemDoFsOnNodes& dofs_on_nodes,
+                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                     IMesh* mesh, Accelerator::RunQueue* queue);
+
   static void applyTractionToRhsQuad4(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
                                     IMesh* mesh, Accelerator::RunQueue* queue);
+
+  static void applyTractionToRhsQuad4(const FaceGroup& group, Real3 traction, const FemDoFsOnNodes& dofs_on_nodes,
+                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                     IMesh* mesh, Accelerator::RunQueue* queue);
 
   static void applyTractionToRhsQuad8(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
@@ -1156,9 +1167,17 @@ class BoundaryConditions3D
                                      const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
                                      IMesh* mesh, Accelerator::RunQueue* queue);
 
+  static void applyTractionToRhsTetra4(const FaceGroup& group, Real3 traction, const FemDoFsOnNodes& dofs_on_nodes,
+                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                     IMesh* mesh, Accelerator::RunQueue* queue);
+
   static void applyTractionToRhsHexa8(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
                                     IMesh* mesh, Accelerator::RunQueue* queue);
+
+  static void applyTractionToRhsHexa8(const FaceGroup& group, Real3 traction, const FemDoFsOnNodes& dofs_on_nodes,
+                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                     IMesh* mesh, Accelerator::RunQueue* queue);
 
   static void applyTractionToRhsHexa20(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,

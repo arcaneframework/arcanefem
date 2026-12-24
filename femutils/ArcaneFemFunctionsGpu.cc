@@ -1002,7 +1002,17 @@ applyTractionToRhsTria3(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes
   if (!readTraction(bs, 2, traction))
     return;
 
-  const FaceGroup group = bs->getSurface();
+  applyTractionToRhsTria3(bs->getSurface(), traction, dofs_on_nodes, node_coord, rhs_values, mesh, queue);
+}
+
+void BoundaryConditions2D::
+applyTractionToRhsTria3(const FaceGroup& group, Real3 traction, const FemDoFsOnNodes& dofs_on_nodes,
+                        const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                        IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
   const UnstructuredMeshConnectivityView connectivity_view(mesh);
   const auto face_node = connectivity_view.faceNode();
   const NodeInfoListView nodes_info(mesh->nodeFamily());
@@ -1039,7 +1049,17 @@ applyTractionToRhsQuad4(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes
   if (!readTraction(bs, 2, traction))
     return;
 
-  const FaceGroup group = bs->getSurface();
+  applyTractionToRhsQuad4(bs->getSurface(), traction, dofs_on_nodes, node_coord, rhs_values, mesh, queue);
+}
+
+void BoundaryConditions2D::
+applyTractionToRhsQuad4(const FaceGroup& group, Real3 traction, const FemDoFsOnNodes& dofs_on_nodes,
+                        const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                        IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
   const UnstructuredMeshConnectivityView connectivity_view(mesh);
   const auto face_node = connectivity_view.faceNode();
   const NodeInfoListView nodes_info(mesh->nodeFamily());
@@ -1987,7 +2007,17 @@ applyTractionToRhsTetra4(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNode
   if (!readTraction(bs, 3, traction))
     return;
 
-  const FaceGroup group = bs->getSurface();
+  applyTractionToRhsTetra4(bs->getSurface(), traction, dofs_on_nodes, node_coord, rhs_values, mesh, queue);
+}
+
+void BoundaryConditions3D::
+applyTractionToRhsTetra4(const FaceGroup& group, Real3 traction, const FemDoFsOnNodes& dofs_on_nodes,
+                        const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                        IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
   const UnstructuredMeshConnectivityView connectivity_view(mesh);
   const auto face_node = connectivity_view.faceNode();
   const NodeInfoListView nodes_info(mesh->nodeFamily());
@@ -2023,7 +2053,17 @@ applyTractionToRhsHexa8(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes
   if (!readTraction(bs, 3, traction))
     return;
 
-  const FaceGroup group = bs->getSurface();
+  applyTractionToRhsHexa8(bs->getSurface(), traction, dofs_on_nodes, node_coord, rhs_values, mesh, queue);
+}
+
+void BoundaryConditions3D::
+applyTractionToRhsHexa8(const FaceGroup& group, Real3 traction, const FemDoFsOnNodes& dofs_on_nodes,
+                        const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                        IMesh* mesh, RunQueue* queue)
+{
+  ARCANE_CHECK_PTR(mesh);
+  ARCANE_CHECK_PTR(queue);
+
   const UnstructuredMeshConnectivityView connectivity_view(mesh);
   const auto face_node = connectivity_view.faceNode();
   const NodeInfoListView nodes_info(mesh->nodeFamily());
