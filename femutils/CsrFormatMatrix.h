@@ -155,6 +155,7 @@ class CsrFormat
    * \note: At the moment theses properties are not always verified.
    */
   void checkValid(bool force = false) const;
+  void checkValid(const RunQueue& queue, bool force = false) const;
 
  public:
 
