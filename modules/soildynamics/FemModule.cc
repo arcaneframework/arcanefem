@@ -268,6 +268,11 @@ _readCaseTables()
 void FemModuleSoildynamics::
 _updateVariables()
 {
+  if (acceleratorMng()->defaultQueue()->isAcceleratorPolicy()) {
+    _updateVariablesGpu();
+    return;
+  }
+
   info() << "[ArcaneFem-Info] Started module  _updateVariables()";
   Real elapsedTime = platform::getRealTime();
 
@@ -315,6 +320,73 @@ _updateVariables()
 
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "update-variables", elapsedTime);
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void FemModuleSoildynamics::
+_updateVariablesGpu()
+{
+  info() << "[ArcaneFem-Info] Started module  _updateVariablesGpu()";
+  const Real start_time = platform::getRealTime();
+  auto* queue = acceleratorMng()->defaultQueue();
+  auto node_dof = m_dofs_on_nodes.nodeDoFConnectivityView();
+  const Int32 dimension = mesh()->dimension();
+
+  {
+    auto command = makeCommand(queue);
+    auto solution = ax::viewIn(command, m_linear_system.solutionVariable());
+    auto new_displacement = ax::viewOut(command, m_dU);
+
+    command << RUNCOMMAND_ENUMERATE(NodeLocalId, node, ownNodes())
+    {
+      Real3 displacement = Real3::zero();
+      for (Int32 i = 0; i < dimension; ++i)
+        displacement[i] = solution[node_dof.dofId(node, i)];
+      new_displacement[node] = displacement;
+    };
+  }
+  queue->barrier();
+
+  m_dU.synchronize();
+  m_U.synchronize();
+  m_V.synchronize();
+  m_A.synchronize();
+
+  const Real time_step = dt;
+  const Real gamma_copy = gamma;
+  const Real beta_dt2 = beta * (dt * dt);
+  const Real beta_factor = (1. - 2. * beta) / (2. * beta);
+  const Real gamma_factor = 1. - gamma;
+  {
+    auto command = makeCommand(queue);
+    auto new_displacement = ax::viewIn(command, m_dU);
+    auto displacement = ax::viewInOut(command, m_U);
+    auto velocity = ax::viewInOut(command, m_V);
+    auto acceleration = ax::viewInOut(command, m_A);
+
+    command << RUNCOMMAND_ENUMERATE(NodeLocalId, node, allNodes())
+    {
+      const Real3 next_displacement = new_displacement[node];
+      Real3 u = displacement[node];
+      Real3 v = velocity[node];
+      Real3 a = acceleration[node];
+      for (Int32 i = 0; i < dimension; ++i) {
+        const Real next_acceleration = (next_displacement[i] - u[i] - time_step * v[i]) / beta_dt2 - beta_factor * a[i];
+        v[i] += time_step * (gamma_factor * a[i] + gamma_copy * next_acceleration);
+        a[i] = next_acceleration;
+        u[i] = next_displacement[i];
+      }
+      displacement[node] = u;
+      velocity[node] = v;
+      acceleration[node] = a;
+    };
+  }
+  queue->barrier();
+
+  const Real elapsed_time = platform::getRealTime() - start_time;
+  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "update-variables", elapsed_time);
 }
 
 /*---------------------------------------------------------------------------*/
