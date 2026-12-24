@@ -332,7 +332,8 @@ _assembleLinearOperator()
 
   // Temporary variable to keep values for the RHS part of the linear system
   VariableDoFReal& rhs_values(m_linear_system.rhsVariable());
-  rhs_values.fill(0.0);
+  auto* queue = acceleratorMng()->defaultQueue();
+  rhs_values.fill(0.0, queue);
 
   auto node_dof(m_dofs_on_nodes.nodeDoFConnectivityView());
 
