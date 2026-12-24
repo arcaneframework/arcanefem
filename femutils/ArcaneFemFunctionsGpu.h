@@ -114,6 +114,26 @@ computeAreaTria(FaceLocalId face_lid,
 
 /*---------------------------------------------------------------------------*/
 /**
+ * @brief Computes the area of a Quad4 face by splitting it along nodes 0 and 2.
+ */
+/*---------------------------------------------------------------------------*/
+
+ARCCORE_HOST_DEVICE inline Real
+computeAreaQuad4(FaceLocalId face_lid,
+                 const IndexedFaceNodeConnectivityView& fn_cv,
+                 const Accelerator::VariableNodeReal3InView& in_node_coord)
+{
+  const Real3 n0 = in_node_coord[fn_cv.nodeId(face_lid, 0)];
+  const Real3 n1 = in_node_coord[fn_cv.nodeId(face_lid, 1)];
+  const Real3 n2 = in_node_coord[fn_cv.nodeId(face_lid, 2)];
+  const Real3 n3 = in_node_coord[fn_cv.nodeId(face_lid, 3)];
+  const Real3 triangle1 = math::cross(n2 - n1, n0 - n1);
+  const Real3 triangle2 = math::cross(n0 - n3, n2 - n3);
+  return 0.5 * (triangle1.normL2() + triangle2.normL2());
+}
+
+/*---------------------------------------------------------------------------*/
+/**
  * @brief Computes the volume of a tetrahedra defined by four nodes.
  *
  * The volume is given by one-sixth of the absolute value of the determinant
@@ -137,6 +157,22 @@ computeVolumeTetra4(CellLocalId cell_lid,
 
   return math::abs(math::dot(v0, math::cross(v1, v2))) / 6.0;
 };
+
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief Computes the length of an Edge2 face using all three coordinates.
+ */
+/*---------------------------------------------------------------------------*/
+
+ARCCORE_HOST_DEVICE inline Real
+computeLengthEdge2(FaceLocalId face_lid,
+                   const IndexedFaceNodeConnectivityView& fn_cv,
+                   const Accelerator::VariableNodeReal3InView& in_node_coord)
+{
+  const Real3 n0 = in_node_coord[fn_cv.nodeId(face_lid, 0)];
+  const Real3 n1 = in_node_coord[fn_cv.nodeId(face_lid, 1)];
+  return (n1 - n0).normL2();
+}
 
 /*---------------------------------------------------------------------------*/
 /**
