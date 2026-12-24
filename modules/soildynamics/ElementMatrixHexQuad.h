@@ -192,3 +192,54 @@ _computeElementMatrixHexa8(Cell cell)
 
   return ae;
 }
+
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief Computes 3D paraxial element matrix for a quadrangular element (ℙ1 FE).
+ *
+ * Theory:
+ *
+ *   a(𝐮,𝐯) =  ∫∫ (cₚ 𝑁𝑥² + cₛ (1 - 𝑁𝑥²))(𝑢𝑥 𝑣𝑥) +
+ *             ∫∫ (cₚ 𝑁𝑦² + cₛ (1 - 𝑁𝑦²))(𝑢𝑦 𝑣𝑦) +
+ *             ∫∫ (cₚ 𝑁𝑧² + cₛ (1 - 𝑁𝑧²))(𝑢𝑧 𝑣𝑧) +
+ *             ∫∫ (𝑁𝑥 𝑁𝑦 (cₚ - cₛ))(𝑢𝑥 𝑣𝑦) + ∫∫ (c₇)(𝑁𝑥 𝑁𝑧 (cₚ - cₛ))(𝑢𝑥 𝑣𝑧) +
+ *             ∫∫ (𝑁𝑦 𝑁𝑥 (cₚ - cₛ))(𝑢𝑦 𝑣𝑥) + ∫∫ (c₇)(𝑁𝑦 𝑁𝑧 (cₚ - cₛ))(𝑢𝑦 𝑣𝑧) +
+ *             ∫∫ (𝑁𝑧 𝑁𝑥 (cₚ - cₛ))(𝑢𝑧 𝑣𝑥) + ∫∫ (c₇)(𝑁𝑧 𝑁𝑦 (cₚ - cₛ))(𝑢𝑧 𝑣𝑦) ;
+ *
+ *   with trial function 𝐮 = (𝑢𝑥, 𝑢𝑦, 𝑢𝑧) and test function 𝐯 = (𝑣𝑥, 𝑣𝑦, 𝑣𝑧)
+ */
+/*---------------------------------------------------------------------------*/
+
+static ARCCORE_HOST_DEVICE inline RealMatrix<12, 12>
+computeParaxialElementMatrixQuad4(Real3 N, Real cp, Real cs)
+{
+  RealVector<12> Ux = {{ 1., 0., 0., 1., 0., 0., 1., 0., 0., 1., 0., 0. }};
+  RealVector<12> Uy = {{ 0., 1., 0., 0., 1., 0., 0., 1., 0., 0., 1., 0. }};
+  RealVector<12> Uz = {{ 0., 0., 1., 0., 0., 1., 0., 0., 1., 0., 0., 1. }};
+
+  RealMatrix<12, 12> int_Omega_i = (((N.x * N.x * cp + (1. - N.x * N.x) * cs)) * (massMatrix(Ux, Ux)) +
+                                    ((N.y * N.y * cp + (1. - N.y * N.y) * cs)) * (massMatrix(Uy, Uy)) +
+                                    ((N.z * N.z * cp + (1. - N.z * N.z) * cs)) * (massMatrix(Uz, Uz)) +
+                                    ((N.x * N.y * (cp - cs))) * (massMatrix(Ux, Uy)) +
+                                    ((N.x * N.z * (cp - cs))) * (massMatrix(Ux, Uz)) +
+                                    ((N.y * N.x * (cp - cs))) * (massMatrix(Uy, Ux)) +
+                                    ((N.y * N.z * (cp - cs))) * (massMatrix(Uy, Uz)) +
+                                    ((N.z * N.x * (cp - cs))) * (massMatrix(Uz, Ux)) +
+                                    ((N.z * N.y * (cp - cs))) * (massMatrix(Uz, Uy))) / 20.;
+  return int_Omega_i;
+}
+
+RealMatrix<12, 12> FemModuleSoildynamics::
+_computeParaxialElementMatrixQuad4(Face face)
+{
+  const Real3 normal = ArcaneFemFunctions::MeshOperation::computeNormalQuad(face, m_node_coord);
+  return computeParaxialElementMatrixQuad4(normal, cp, cs);
+}
+
+static ARCCORE_HOST_DEVICE inline RealMatrix<12, 12>
+computeParaxialElementMatrixQuad4Gpu(FaceLocalId face, const IndexedFaceNodeConnectivityView& face_node,
+                                    const ax::VariableNodeReal3InView& coordinates, Real cp, Real cs)
+{
+  const Real3 normal = FemUtils::Gpu::MeshOperation::computeNormalQuad(face, face_node, coordinates);
+  return computeParaxialElementMatrixQuad4(normal, cp, cs);
+}
