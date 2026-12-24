@@ -80,7 +80,11 @@ class FemModuleSoildynamics
  void _assembleBilinearOperatorTria3Gpu();
  void _assembleBilinearOperatorTetra4Gpu();
  void _assembleDirichletsGpu();
+ void _applyParaxialGpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof, BSRMatrix* bsr_matrix);
  void _applyDoubleCouple(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
+
+ void _applySourceTermTria3Gpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
+ void _applySourceTermTetra4Gpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
 
  private:
 
