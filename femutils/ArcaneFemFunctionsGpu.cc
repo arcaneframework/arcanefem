@@ -353,7 +353,7 @@ applyDirichletToRhs(BC::IDirichletBoundaryCondition* bs, const FemDoFsOnNodes& d
         BoundaryConditionsHelpers::applyDirichletToNodeGroupRhsOnly(dof_index, value, queue, mesh, linear_system, dofs_on_nodes, node_group);
       }
       else if (bs->getEnforceDirichletMethod() == "RowColumnElimination") {
-        ARCANE_THROW(Arccore::NotImplementedException, "RowColumnElimination is not supported.");
+        BoundaryConditionsHelpers::applyDirichletToNodeGroupRhsOnly(dof_index, value, queue, mesh, linear_system, dofs_on_nodes, node_group);
       }
       else {
         ARCANE_FATAL("Unknown method to enforce Dirichlet BC: '{0}'", bs->getEnforceDirichletMethod());
@@ -391,7 +391,7 @@ applyPointDirichletToRhs(BC::IDirichletPointCondition* bs, const FemDoFsOnNodes&
         BoundaryConditionsHelpers::applyDirichletToNodeGroupRhsOnly(dof_index, value, queue, mesh, linear_system, dofs_on_nodes, node_group);
       }
       else if (bs->getEnforceDirichletMethod() == "RowColumnElimination") {
-        ARCANE_THROW(Arccore::NotImplementedException, "RowColumnElimination is not supported.");
+        BoundaryConditionsHelpers::applyDirichletToNodeGroupRhsOnly(dof_index, value, queue, mesh, linear_system, dofs_on_nodes, node_group);
       }
       else {
         ARCANE_FATAL("Unknown method to enforce Dirichlet BC: '{0}'", bs->getEnforceDirichletMethod());
