@@ -38,16 +38,15 @@ compute()
 
   info() << "[ArcaneFem-Info] Time iteration at t : " << t << " (s) ";
 
-  // Set if we want to keep the matrix structure between calls.
-  // The matrix has to have the same structure (same structure for non-zero)
-  bool keep_struct = true;
-  if (m_linear_system.isInitialized() && keep_struct) {
-    m_linear_system.clearValues();
-  }
-  else {
+  // The matrix is built at the first iteration and then kept.
+  if (!m_linear_system.isInitialized()) {
     m_linear_system.reset();
     m_linear_system.setLinearSystemFactory(options()->linearSystem());
-    m_linear_system.initialize(subDomain(),  acceleratorMng()->defaultRunner(), m_dofs_on_nodes.dofFamily(), "Solver");
+    m_linear_system.initialize(subDomain(), acceleratorMng()->defaultRunner(), m_dofs_on_nodes.dofFamily(), "Solver");
+  }
+  else if (m_reassemble_dok_matrix) {
+    // Only when the DOK matrix is assembled again at each iteration
+    m_linear_system.clearValues();
   }
 
   if (m_petsc_flags != NULL){
@@ -591,11 +590,16 @@ _solve()
   info() << "[ArcaneFem-Info] Started module  _solve()";
   Real elapsedTime = platform::getRealTime();
 
-  // Convert BSR format to linear system if needed
-  if (m_matrix_format == "BSR" || m_matrix_format == "AF-BSR")
-    m_bsr_format.toLinearSystem(m_linear_system);
+  // Matrix: only on the first iteration (or when a DOK matrix is reassembled)
+  if (t <= dt || m_reassemble_dok_matrix) {
+    if (m_matrix_format == "BSR" || m_matrix_format == "AF-BSR")
+      m_bsr_format.toLinearSystem(m_linear_system);
+    m_linear_system.applyMatrixTransformation(); // saves A(i,j), then eliminates
+  }
 
-  m_linear_system.applyLinearSystemTransformationAndSolve();
+  // RHS: every iteration
+  m_linear_system.applyRHSTransformation(); // b(i) -= A(i,j)*value, b(j) = value
+  m_linear_system.solve();
 
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "solve-linear-system", elapsedTime);
