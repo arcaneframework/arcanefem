@@ -60,6 +60,13 @@ _applyDirichlet(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityVie
       ArcaneFemFunctions::BoundaryConditions::applyPointDirichletToRhs(bs, node_dof, rhs_values);
     }
   }
+
+  // Todo: Move this to elimination helper class and call it from there.
+  if (m_has_row_column_elimination && subDomain()->parallelMng()->isParallel()) {
+    auto elimination = m_linear_system.rowColumnEliminationHelper();
+    elimination.getEliminationInfo().synchronize();
+    elimination.getEliminationValue().synchronize();
+  }
 }
 
 /*---------------------------------------------------------------------------*/
@@ -85,7 +92,7 @@ void FemModuleSoildynamics::_assembleDirichletsGpu()
 
   auto queue = subDomain()->acceleratorMng()->defaultQueue();
   auto mesh_ptr = mesh();
-  const bool apply_to_matrix = t <= dt || m_reassemble_dok_matrix || m_has_row_column_elimination;
+  const bool apply_to_matrix = t <= dt || m_has_row_column_elimination;
 
   for (BC::IDirichletBoundaryCondition* bs : bc->dirichletBoundaryConditions()) {
     if (apply_to_matrix)
@@ -99,5 +106,12 @@ void FemModuleSoildynamics::_assembleDirichletsGpu()
       FemUtils::Gpu::BoundaryConditions::applyPointDirichletToLhsAndRhs(bs, m_dofs_on_nodes, m_linear_system, mesh_ptr, queue);
     else
       FemUtils::Gpu::BoundaryConditions::applyPointDirichletToRhs(bs, m_dofs_on_nodes, m_linear_system, mesh_ptr, queue);
+  }
+
+  // Todo: Move this to elimination helper class and call it from there.
+  if (m_has_row_column_elimination && subDomain()->parallelMng()->isParallel()) {
+    auto elimination = m_linear_system.rowColumnEliminationHelper();
+    elimination.getEliminationInfo().synchronize();
+    elimination.getEliminationValue().synchronize();
   }
 }

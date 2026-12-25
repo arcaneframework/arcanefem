@@ -36,7 +36,7 @@ compute()
   if (t >= tmax)
     subDomain()->timeLoopMng()->stopComputeLoop(true);
 
-  info() << "Time iteration at t : " << t << " (s) ";
+  info() << "[ArcaneFem-Info] Time iteration at t : " << t << " (s) ";
 
   // Set if we want to keep the matrix structure between calls.
   // The matrix has to have the same structure (same structure for non-zero)
@@ -412,17 +412,6 @@ _assembleLinearOperator()
   _applyDoubleCouple(rhs_values, node_dof);
   _applyDirichlet(rhs_values, node_dof);
 
-  // Todo: Move this to elimination helper class and call it from there.
-  if (m_has_row_column_elimination && subDomain()->parallelMng()->isParallel()) {
-    auto elimination = m_linear_system.rowColumnEliminationHelper();
-    elimination.getEliminationInfo().synchronize();
-    elimination.getEliminationValue().synchronize();
-  }
-
-  // Convert BSR format to linear system if needed
-  if (m_matrix_format == "BSR" || m_matrix_format == "AF-BSR")
-    m_bsr_format.toLinearSystem(m_linear_system);
-
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "rhs-vector-assembly", elapsedTime);
 }
@@ -601,6 +590,10 @@ _solve()
 {
   info() << "[ArcaneFem-Info] Started module  _solve()";
   Real elapsedTime = platform::getRealTime();
+
+  // Convert BSR format to linear system if needed
+  if (m_matrix_format == "BSR" || m_matrix_format == "AF-BSR")
+    m_bsr_format.toLinearSystem(m_linear_system);
 
   m_linear_system.applyLinearSystemTransformationAndSolve();
 
