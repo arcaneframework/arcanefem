@@ -83,7 +83,7 @@ class FemModuleSoildynamics
  void _assembleBilinearOperatorHexa8Gpu();
  void _assembleDirichletsGpu();
  void _updateVariablesGpu();
- void _applyParaxialGpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof, BSRMatrix* bsr_matrix);
+ void _applyParaxialGpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
  void _applyDoubleCouple(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
 
  void _applySourceTermTria3Gpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
@@ -170,7 +170,7 @@ class FemModuleSoildynamics
   RealMatrix<24, 24> _computeElementMatrixHexa8(Cell cell);
 
   void _applyTraction(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
-  void _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof, BSRMatrix* bsr_matrix = nullptr);
+  void _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
   void _applySourceTerm(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
   void _applySourceTermTria3(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
   void _applySourceTermQuad4(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);

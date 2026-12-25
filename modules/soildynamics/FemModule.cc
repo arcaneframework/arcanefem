@@ -398,10 +398,6 @@ _assembleLinearOperator()
   info() << "[ArcaneFem-Info] Started module _assembleLinearOperator()";
   Real elapsedTime = platform::getRealTime();
 
-  // Determine if using BSR format
-  bool use_bsr = (m_matrix_format == "BSR" || m_matrix_format == "AF-BSR");
-  BSRMatrix* bsr_matrix = use_bsr ? &(m_bsr_format.matrix()) : nullptr;
-
   // Temporary variable to keep values for the RHS part of the linear system
   VariableDoFReal& rhs_values(m_linear_system.rhsVariable());
   auto* queue = acceleratorMng()->defaultQueue();
@@ -412,7 +408,7 @@ _assembleLinearOperator()
   // Apply all boundary conditions and source terms
   _applySourceTerm(rhs_values, node_dof);
   _applyTraction(rhs_values, node_dof);
-  _applyParaxial(rhs_values, node_dof, bsr_matrix);
+  _applyParaxial(rhs_values, node_dof);
   _applyDoubleCouple(rhs_values, node_dof);
   _applyDirichlet(rhs_values, node_dof);
 
@@ -424,7 +420,7 @@ _assembleLinearOperator()
   }
 
   // Convert BSR format to linear system if needed
-  if (use_bsr)
+  if (m_matrix_format == "BSR" || m_matrix_format == "AF-BSR")
     m_bsr_format.toLinearSystem(m_linear_system);
 
   elapsedTime = platform::getRealTime() - elapsedTime;
