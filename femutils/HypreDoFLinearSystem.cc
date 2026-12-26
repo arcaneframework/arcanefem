@@ -165,6 +165,7 @@ class HypreSolver
   void setAmgSmoother(Int32 v) { m_amg_smoother = v; }
   void setKrylovDim(Int32 v) { m_krylov_dim = v; }
   void setAmgAggLevels(Int32 v) { m_amg_agg_levels = v; }
+  void setAmgBlockSize(Int32 v) { m_amg_block_size = v; }
 
   void setRelTolerance(Real v) { m_rtol = v; }
   void setAbsTolerance(Real v) { m_atol = v; }
@@ -191,6 +192,7 @@ class HypreSolver
   Int32 m_amg_interp_type = 6;
   Int32 m_amg_smoother = 6;
   Int32 m_amg_agg_levels = 0;
+  Int32 m_amg_block_size = 1;
   Int32 m_krylov_dim = 2;
 
   Real m_amg_threshold = 0.25;
@@ -721,6 +723,9 @@ solve(Runner runner, CSRFormatView matrix_view,
       HYPRE_BoomerAMGSetKeepTranspose(precond, 1); // for GPU the local interp. trnsp saved//
       HYPRE_BoomerAMGSetRAP2(precond, 0); // RAP in two multiplications //
 
+      hypreCheck("HYPRE_BoomerAMGSetNumFunctions",
+                 HYPRE_BoomerAMGSetNumFunctions(precond, m_amg_block_size));
+
       if (has_near_null_space) {
         hypreCheck("HYPRE_BoomerAMGSetNumFunctions",
                    HYPRE_BoomerAMGSetNumFunctions(precond, near_null_space_block_size));
@@ -1130,6 +1135,7 @@ class HypreDoFLinearSystemFactoryService
     x->setAmgInterpType(options()->amgInterpType());
     x->setAmgSmoother(options()->amgSmoother());
     x->setAmgAggLevels(options()->amgAggLevels());
+    x->setAmgBlockSize(options()->amgBlockSize());
     x->setKrylovDim(options()->krylovDim());
     x->setVerbosityLevel(options()->verbosity());
     x->setSolver(options()->solver());
