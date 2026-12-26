@@ -43,10 +43,7 @@ compute()
     m_linear_system.reset();
     m_linear_system.setLinearSystemFactory(options()->linearSystem());
     m_linear_system.initialize(subDomain(), acceleratorMng()->defaultRunner(), m_dofs_on_nodes.dofFamily(), "Solver");
-  }
-  else if (m_reassemble_dok_matrix) {
-    // Only when the DOK matrix is assembled again at each iteration
-    m_linear_system.clearValues();
+    //m_linear_system.clearValues();
   }
 
   if (m_petsc_flags != NULL){
@@ -244,7 +241,6 @@ _readCaseTables()
     if (bs->method() == "displacement-based") {
       const String enforcementMethod = bs->enforceDirichletMethod();
       if (enforcementMethod == "RowElimination" || enforcementMethod == "RowColumnElimination") {
-        m_reassemble_dok_matrix = m_matrix_format == "DOK";
         m_has_row_column_elimination |= enforcementMethod == "RowColumnElimination";
       }
       else if (enforcementMethod != "Penalty") {
@@ -256,9 +252,6 @@ _readCaseTables()
     CaseTable* case_table = readFileAsCaseTable(pm, bs->doubleCoupleInputFile(), 1);
     m_double_couple_sources.add(DoubleCoupleSource{ case_table, nodes });
   }
-
-  // Row-column elimination needs the original coefficients for each RHS.
-  m_reassemble_dok_matrix |= m_has_row_column_elimination && m_matrix_format == "DOK";
 }
 
 /*---------------------------------------------------------------------------*/
@@ -424,7 +417,7 @@ _assembleBilinearOperator()
   info() << "[ArcaneFem-Info] Started module  _assembleBilinearOperator()";
   Real elapsedTime = platform::getRealTime();
 
-  if (t <= dt || m_reassemble_dok_matrix) {
+  if (t <= dt) {
     const bool use_bsr = m_matrix_format == "BSR" || m_matrix_format == "AF-BSR";
     if (m_matrix_format != "DOK" && !use_bsr)
       ARCANE_FATAL("Unsupported matrix type, only DOK| BSR | AF-BSR is supported.");
@@ -591,7 +584,7 @@ _solve()
   Real elapsedTime = platform::getRealTime();
 
   // Matrix: only on the first iteration (or when a DOK matrix is reassembled)
-  if (t <= dt || m_reassemble_dok_matrix) {
+  if (t <= dt) {
     if (m_matrix_format == "BSR" || m_matrix_format == "AF-BSR")
       m_bsr_format.toLinearSystem(m_linear_system);
     m_linear_system.applyMatrixTransformation(); // saves A(i,j), then eliminates
