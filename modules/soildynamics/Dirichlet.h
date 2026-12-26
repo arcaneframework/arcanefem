@@ -26,11 +26,7 @@
 void FemModuleSoildynamics::
 _applyDirichlet(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof)
 {
-
-  // check if Hypre|Petsc solver is used and delegate to GPU for dirichlet assembly
-  auto use_gpu = options()->linearSystem.serviceName() == "HypreLinearSystem"  ||
-    options()->linearSystem.serviceName() == "PetscLinearSystem";
-  if (use_gpu) {
+  if (m_matrix_format == "BSR" || m_matrix_format == "AF-BSR") {
     _assembleDirichletsGpu();
     return;
   }
@@ -43,21 +39,17 @@ _applyDirichlet(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityVie
     return;
 
   for (BC::IDirichletBoundaryCondition* bs : bc->dirichletBoundaryConditions()) {
-    if (t <= dt) {
+    if (t <= dt)
       ArcaneFemFunctions::BoundaryConditions::applyDirichletToLhsAndRhs(bs, node_dof, m_linear_system, rhs_values);
-    }
-    else {
+    else
       ArcaneFemFunctions::BoundaryConditions::applyDirichletToRhs(bs, node_dof, rhs_values);
-    }
   }
 
   for (BC::IDirichletPointCondition* bs : bc->dirichletPointConditions()) {
-    if (t <= dt) {
+    if (t <= dt)
       ArcaneFemFunctions::BoundaryConditions::applyPointDirichletToLhsAndRhs(bs, node_dof, m_linear_system, rhs_values);
-    }
-    else {
+    else
       ArcaneFemFunctions::BoundaryConditions::applyPointDirichletToRhs(bs, node_dof, rhs_values);
-    }
   }
 }
 
