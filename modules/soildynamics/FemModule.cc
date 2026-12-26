@@ -222,11 +222,6 @@ _readCaseTables()
   BC::IArcaneFemBC* bc = options()->boundaryConditions();
 
   if (bc) {
-    for (auto* dirichlet : bc->dirichletBoundaryConditions())
-      m_has_row_column_elimination |= dirichlet->getEnforceDirichletMethod() == "RowColumnElimination";
-    for (auto* dirichlet : bc->dirichletPointConditions())
-      m_has_row_column_elimination |= dirichlet->getEnforceDirichletMethod() == "RowColumnElimination";
-
     for (BC::ITractionBoundaryCondition* bs : bc->tractionBoundaryConditions()) {
       CaseTable* case_table = nullptr;
       auto traction_table_file_name = bs->getTractionInputFile();
@@ -238,16 +233,6 @@ _readCaseTables()
   }
 
   for (const auto& bs : options()->doubleCouple()) {
-    if (bs->method() == "displacement-based") {
-      const String enforcementMethod = bs->enforceDirichletMethod();
-      if (enforcementMethod == "RowElimination" || enforcementMethod == "RowColumnElimination") {
-        m_has_row_column_elimination |= enforcementMethod == "RowColumnElimination";
-      }
-      else if (enforcementMethod != "Penalty") {
-        ARCANE_FATAL("Unknown Dirichlet enforcement '{0}' for displacement-based double couple", enforcementMethod);
-      }
-    }
-
     const auto nodes = _createDoubleCoupleNodeGroups(*bs);
     CaseTable* case_table = readFileAsCaseTable(pm, bs->doubleCoupleInputFile(), 1);
     m_double_couple_sources.add(DoubleCoupleSource{ case_table, nodes });
@@ -583,7 +568,7 @@ _solve()
   info() << "[ArcaneFem-Info] Started module  _solve()";
   Real elapsedTime = platform::getRealTime();
 
-  // Matrix: only on the first iteration (or when a DOK matrix is reassembled)
+  // Matrix: only on the first iteration
   if (t <= dt) {
     if (m_matrix_format == "BSR" || m_matrix_format == "AF-BSR")
       m_bsr_format.toLinearSystem(m_linear_system);
