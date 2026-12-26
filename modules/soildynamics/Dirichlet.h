@@ -42,9 +42,8 @@ _applyDirichlet(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityVie
   if (!bc)
     return;
 
-  const bool apply_to_matrix = t <= dt || m_reassemble_dok_matrix || m_has_row_column_elimination;
   for (BC::IDirichletBoundaryCondition* bs : bc->dirichletBoundaryConditions()) {
-    if (apply_to_matrix || bs->getEnforceDirichletMethod() == "Penalty") {
+    if (t <= dt) {
       ArcaneFemFunctions::BoundaryConditions::applyDirichletToLhsAndRhs(bs, node_dof, m_linear_system, rhs_values);
     }
     else {
@@ -53,7 +52,7 @@ _applyDirichlet(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityVie
   }
 
   for (BC::IDirichletPointCondition* bs : bc->dirichletPointConditions()) {
-    if (apply_to_matrix || bs->getEnforceDirichletMethod() == "Penalty") {
+    if (t <= dt) {
       ArcaneFemFunctions::BoundaryConditions::applyPointDirichletToLhsAndRhs(bs, node_dof, m_linear_system, rhs_values);
     }
     else {
@@ -85,17 +84,16 @@ void FemModuleSoildynamics::_assembleDirichletsGpu()
 
   auto queue = subDomain()->acceleratorMng()->defaultQueue();
   auto mesh_ptr = mesh();
-  const bool apply_to_matrix = t <= dt || m_reassemble_dok_matrix || m_has_row_column_elimination;
 
   for (BC::IDirichletBoundaryCondition* bs : bc->dirichletBoundaryConditions()) {
-    if (apply_to_matrix)
+    if (t <= dt)
       FemUtils::Gpu::BoundaryConditions::applyDirichletToLhsAndRhs(bs, m_dofs_on_nodes, m_linear_system, mesh_ptr, queue);
     else
       FemUtils::Gpu::BoundaryConditions::applyDirichletToRhs(bs, m_dofs_on_nodes, m_linear_system, mesh_ptr, queue);
   }
 
   for (BC::IDirichletPointCondition* bs : bc->dirichletPointConditions()) {
-    if (apply_to_matrix)
+    if (t <= dt)
       FemUtils::Gpu::BoundaryConditions::applyPointDirichletToLhsAndRhs(bs, m_dofs_on_nodes, m_linear_system, mesh_ptr, queue);
     else
       FemUtils::Gpu::BoundaryConditions::applyPointDirichletToRhs(bs, m_dofs_on_nodes, m_linear_system, mesh_ptr, queue);

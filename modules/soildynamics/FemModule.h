@@ -79,8 +79,17 @@ class FemModuleSoildynamics
 
  void _assembleBilinearOperatorTria3Gpu();
  void _assembleBilinearOperatorTetra4Gpu();
+ void _assembleBilinearOperatorQuad4Gpu();
+ void _assembleBilinearOperatorHexa8Gpu();
  void _assembleDirichletsGpu();
+ void _updateVariablesGpu();
+ void _applyParaxialGpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
  void _applyDoubleCouple(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
+
+ void _applySourceTermTria3Gpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
+ void _applySourceTermTetra4Gpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
+ void _applySourceTermQuad4Gpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
+ void _applySourceTermHexa8Gpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
 
  private:
 
@@ -119,7 +128,6 @@ class FemModuleSoildynamics
   bool m_solve_linear_system = true;
   bool m_cross_validation = false;
   bool m_has_row_column_elimination = false;
-  bool m_reassemble_dok_matrix = false;
   bool m_is_quad4_mesh = false;
   bool m_is_hexa8_mesh = false;
 
@@ -161,7 +169,7 @@ class FemModuleSoildynamics
   RealMatrix<24, 24> _computeElementMatrixHexa8(Cell cell);
 
   void _applyTraction(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
-  void _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof, BSRMatrix* bsr_matrix = nullptr);
+  void _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
   void _applySourceTerm(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
   void _applySourceTermTria3(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
   void _applySourceTermQuad4(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
@@ -170,8 +178,7 @@ class FemModuleSoildynamics
   void _applyDirichlet(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof);
 
   template <int N>
-  void _assembleBilinearOperatorCpu(const std::function<RealMatrix<N, N>(const Cell&)>& compute_element_matrix,
-                                    BSRMatrix* bsr_matrix = nullptr);
+  void _assembleBilinearOperatorCpu(const std::function<RealMatrix<N, N>(const Cell&)>& compute_element_matrix);
 };
 
 #endif

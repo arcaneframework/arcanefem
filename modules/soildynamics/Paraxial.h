@@ -13,124 +13,22 @@
 
 /*---------------------------------------------------------------------------*/
 /**
- * @brief Computes 2D paraxial element matrix for a edge element (ℙ1 FE).
- *
- * Theory:
- *
- *   a(𝐮,𝐯) =  ∫ (cₚ 𝑁𝑥² + cₛ 𝑁𝑦²)(𝑢𝑥 𝑣𝑥) +
- *             ∫ (cₚ 𝑁𝑦² + cₛ 𝑁𝑥²)(𝑢𝑦 𝑣𝑦) +
- *             ∫ (𝑁𝑦 𝑁𝑥 (cₚ - cₛ))(𝑢𝑥 𝑣𝑦) +
- *             ∫ (𝑁𝑥 𝑁𝑦 (cₚ - cₛ))(𝑢𝑦 𝑣𝑥) ;
- *
- *   with  trial func 𝐮 = (𝑢𝑥,𝑢𝑦) and test func 𝐯 = (𝑣𝑥,𝑣𝑦)
- */
-/*---------------------------------------------------------------------------*/
-
-RealMatrix<4, 4> FemModuleSoildynamics::
-_computeParaxialElementMatrixEdge2(Face face)
-{
-  Real2 N = ArcaneFemFunctions::MeshOperation::computeNormalEdge2(face, m_node_coord);
-
-  RealVector<4> Uy = { 0., 1., 0., 1. };
-  RealVector<4> Ux = { 1., 0., 1., 0. };
-
-  RealMatrix<4, 4> int_Omega_i = (((N.x * N.x * cp + N.y * N.y * cs)) * (massMatrix(Ux, Ux)) +
-                                  ((N.y * N.y * cp + N.x * N.x * cs)) * (massMatrix(Uy, Uy)) +
-                                  ((N.x * N.y * (cp - cs))) * (massMatrix(Ux, Uy)) +
-                                  ((N.x * N.y * (cp - cs))) * (massMatrix(Uy, Ux))) / 6.;
-  return int_Omega_i;
-}
-
-/*---------------------------------------------------------------------------*/
-/**
- * @brief Computes 3D paraxial element matrix for a triangular element (ℙ1 FE).
- *
- * Theory:
- *
- *   a(𝐮,𝐯) =  ∫∫ (cₚ 𝑁𝑥² + cₛ (1 - 𝑁𝑥²))(𝑢𝑥 𝑣𝑥) +
- *             ∫∫ (cₚ 𝑁𝑦² + cₛ (1 - 𝑁𝑦²))(𝑢𝑦 𝑣𝑦) +
- *             ∫∫ (cₚ 𝑁𝑧² + cₛ (1 - 𝑁𝑧²))(𝑢𝑧 𝑣𝑧) +
- *             ∫∫ (𝑁𝑥 𝑁𝑦 (cₚ - cₛ))(𝑢𝑥 𝑣𝑦) + ∫∫ (c₇)(𝑁𝑥 𝑁𝑧 (cₚ - cₛ))(𝑢𝑥 𝑣𝑧) +
- *             ∫∫ (𝑁𝑦 𝑁𝑥 (cₚ - cₛ))(𝑢𝑦 𝑣𝑥) + ∫∫ (c₇)(𝑁𝑦 𝑁𝑧 (cₚ - cₛ))(𝑢𝑦 𝑣𝑧) +
- *             ∫∫ (𝑁𝑧 𝑁𝑥 (cₚ - cₛ))(𝑢𝑧 𝑣𝑥) + ∫∫ (c₇)(𝑁𝑧 𝑁𝑦 (cₚ - cₛ))(𝑢𝑧 𝑣𝑦) ;
- *
- *   with trial function 𝐮 = (𝑢𝑥, 𝑢𝑦, 𝑢𝑧) and test function 𝐯 = (𝑣𝑥, 𝑣𝑦, 𝑣𝑧)
- */
-/*---------------------------------------------------------------------------*/
-
-RealMatrix<9, 9> FemModuleSoildynamics::
-_computeParaxialElementMatrixTria3(Face face)
-{
-  Real3 N = ArcaneFemFunctions::MeshOperation::computeNormalTriangle(face, m_node_coord);
-
-  RealVector<9> Ux = {{ 1., 0., 0., 1., 0., 0., 1., 0., 0. }};
-  RealVector<9> Uy = {{ 0., 1., 0., 0., 1., 0., 0., 1., 0. }};
-  RealVector<9> Uz = {{ 0., 0., 1., 0., 0., 1., 0., 0., 1. }};
-
-  RealMatrix<9, 9> int_Omega_i = (((N.x * N.x * cp + (1. - N.x * N.x) * cs)) * (massMatrix(Ux, Ux)) +
-                                  ((N.y * N.y * cp + (1. - N.y * N.y) * cs)) * (massMatrix(Uy, Uy)) +
-                                  ((N.z * N.z * cp + (1. - N.z * N.z) * cs)) * (massMatrix(Uz, Uz)) +
-                                  ((N.x * N.y * (cp - cs))) * (massMatrix(Ux, Uy)) +
-                                  ((N.x * N.z * (cp - cs))) * (massMatrix(Ux, Uz)) +
-                                  ((N.y * N.x * (cp - cs))) * (massMatrix(Uy, Ux)) +
-                                  ((N.y * N.z * (cp - cs))) * (massMatrix(Uy, Uz)) +
-                                  ((N.z * N.x * (cp - cs))) * (massMatrix(Uz, Ux)) +
-                                  ((N.z * N.y * (cp - cs))) * (massMatrix(Uz, Uy))) / 12.;
-  return int_Omega_i;
-}
-
-/*---------------------------------------------------------------------------*/
-/**
- * @brief Computes 3D paraxial element matrix for a quadrangular element (ℙ1 FE).
- *
- * Theory:
- *
- *   a(𝐮,𝐯) =  ∫∫ (cₚ 𝑁𝑥² + cₛ (1 - 𝑁𝑥²))(𝑢𝑥 𝑣𝑥) +
- *             ∫∫ (cₚ 𝑁𝑦² + cₛ (1 - 𝑁𝑦²))(𝑢𝑦 𝑣𝑦) +
- *             ∫∫ (cₚ 𝑁𝑧² + cₛ (1 - 𝑁𝑧²))(𝑢𝑧 𝑣𝑧) +
- *             ∫∫ (𝑁𝑥 𝑁𝑦 (cₚ - cₛ))(𝑢𝑥 𝑣𝑦) + ∫∫ (c₇)(𝑁𝑥 𝑁𝑧 (cₚ - cₛ))(𝑢𝑥 𝑣𝑧) +
- *             ∫∫ (𝑁𝑦 𝑁𝑥 (cₚ - cₛ))(𝑢𝑦 𝑣𝑥) + ∫∫ (c₇)(𝑁𝑦 𝑁𝑧 (cₚ - cₛ))(𝑢𝑦 𝑣𝑧) +
- *             ∫∫ (𝑁𝑧 𝑁𝑥 (cₚ - cₛ))(𝑢𝑧 𝑣𝑥) + ∫∫ (c₇)(𝑁𝑧 𝑁𝑦 (cₚ - cₛ))(𝑢𝑧 𝑣𝑦) ;
- *
- *   with trial function 𝐮 = (𝑢𝑥, 𝑢𝑦, 𝑢𝑧) and test function 𝐯 = (𝑣𝑥, 𝑣𝑦, 𝑣𝑧)
- */
-/*---------------------------------------------------------------------------*/
-
-RealMatrix<12, 12> FemModuleSoildynamics::
-_computeParaxialElementMatrixQuad4(Face face)
-{
-  Real3 N = ArcaneFemFunctions::MeshOperation::computeNormalQuad(face, m_node_coord);
-
-  RealVector<12> Ux = {{ 1., 0., 0., 1., 0., 0., 1., 0., 0., 1., 0., 0. }};
-  RealVector<12> Uy = {{ 0., 1., 0., 0., 1., 0., 0., 1., 0., 0., 1., 0. }};
-  RealVector<12> Uz = {{ 0., 0., 1., 0., 0., 1., 0., 0., 1., 0., 0., 1. }};
-
-  RealMatrix<12, 12> int_Omega_i = (((N.x * N.x * cp + (1. - N.x * N.x) * cs)) * (massMatrix(Ux, Ux)) +
-                                    ((N.y * N.y * cp + (1. - N.y * N.y) * cs)) * (massMatrix(Uy, Uy)) +
-                                    ((N.z * N.z * cp + (1. - N.z * N.z) * cs)) * (massMatrix(Uz, Uz)) +
-                                    ((N.x * N.y * (cp - cs))) * (massMatrix(Ux, Uy)) +
-                                    ((N.x * N.z * (cp - cs))) * (massMatrix(Ux, Uz)) +
-                                    ((N.y * N.x * (cp - cs))) * (massMatrix(Uy, Ux)) +
-                                    ((N.y * N.z * (cp - cs))) * (massMatrix(Uy, Uz)) +
-                                    ((N.z * N.x * (cp - cs))) * (massMatrix(Uz, Ux)) +
-                                    ((N.z * N.y * (cp - cs))) * (massMatrix(Uz, Uy))) / 20.;
-  return int_Omega_i;
-}
-
-/*---------------------------------------------------------------------------*/
-/**
  * @brief Applies paraxial boundary conditions to the RHS and LHS
  * of the linear system.
  * 
  * @param rhs_values The RHS values to be updated.
  * @param node_dof The node DoF connectivity view.
- * @param bsr_matrix The BSR matrix to be updated (optional).
  * 
 /*---------------------------------------------------------------------------*/
 
 void FemModuleSoildynamics::
-_applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof, BSRMatrix* bsr_matrix)
+_applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof)
 {
+  if ((m_matrix_format == "BSR" || m_matrix_format == "AF-BSR")) {
+    _applyParaxialGpu(rhs_values, node_dof);
+    return;
+  }
+
   for (const auto& bs : options()->paraxialBoundaryCondition()) {
     FaceGroup group = bs->surface();
 
@@ -153,7 +51,7 @@ _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
         rhs_values[node_dof.dofId(face.nodeId(1), 0)] += rhs(2);
         rhs_values[node_dof.dofId(face.nodeId(1), 1)] += rhs(3);
 
-        if (t <= dt || m_reassemble_dok_matrix) {
+        if (t <= dt) {
           ParaxialElementMatrixEdge2 = c7 * length * ParaxialElementMatrixEdge2;
           Int32 n1_index = 0;
           for (Node node1 : face.nodes()) {
@@ -169,18 +67,10 @@ _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
                 DoFLocalId node2_dof1 = node_dof.dofId(node2, 0);
                 DoFLocalId node2_dof2 = node_dof.dofId(node2, 1);
 
-                if (bsr_matrix) {
-                  bsr_matrix->addValue(node1_dof1, node2_dof1, v1);
-                  bsr_matrix->addValue(node1_dof1, node2_dof2, v2);
-                  bsr_matrix->addValue(node1_dof2, node2_dof1, v3);
-                  bsr_matrix->addValue(node1_dof2, node2_dof2, v4);
-                }
-                else {
-                  m_linear_system.matrixAddValue(node1_dof1, node2_dof1, v1);
-                  m_linear_system.matrixAddValue(node1_dof1, node2_dof2, v2);
-                  m_linear_system.matrixAddValue(node1_dof2, node2_dof1, v3);
-                  m_linear_system.matrixAddValue(node1_dof2, node2_dof2, v4);
-                }
+                m_linear_system.matrixAddValue(node1_dof1, node2_dof1, v1);
+                m_linear_system.matrixAddValue(node1_dof1, node2_dof2, v2);
+                m_linear_system.matrixAddValue(node1_dof2, node2_dof1, v3);
+                m_linear_system.matrixAddValue(node1_dof2, node2_dof2, v4);
               }
               ++n2_index;
             }
@@ -227,7 +117,7 @@ _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
           rhs_values[node_dof.dofId(face.nodeId(3), 1)] += rhs(10);
           rhs_values[node_dof.dofId(face.nodeId(3), 2)] += rhs(11);
 
-          if (t <= dt || m_reassemble_dok_matrix) {
+          if (t <= dt) {
             ParaxialElementMatrix = area * c7 * ParaxialElementMatrix;
             Int32 n1_index = 0;
             for (Node node1 : face.nodes()) {
@@ -253,32 +143,17 @@ _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
                   DoFLocalId node2_dof2 = node_dof.dofId(node2, 1);
                   DoFLocalId node2_dof3 = node_dof.dofId(node2, 2);
 
-                  if (bsr_matrix) {
-                    bsr_matrix->addValue(node1_dof1, node2_dof1, v1);
-                    bsr_matrix->addValue(node1_dof1, node2_dof2, v2);
-                    bsr_matrix->addValue(node1_dof1, node2_dof3, v3);
+                  m_linear_system.matrixAddValue(node1_dof1, node2_dof1, v1);
+                  m_linear_system.matrixAddValue(node1_dof1, node2_dof2, v2);
+                  m_linear_system.matrixAddValue(node1_dof1, node2_dof3, v3);
 
-                    bsr_matrix->addValue(node1_dof2, node2_dof1, v4);
-                    bsr_matrix->addValue(node1_dof2, node2_dof2, v5);
-                    bsr_matrix->addValue(node1_dof2, node2_dof3, v6);
+                  m_linear_system.matrixAddValue(node1_dof2, node2_dof1, v4);
+                  m_linear_system.matrixAddValue(node1_dof2, node2_dof2, v5);
+                  m_linear_system.matrixAddValue(node1_dof2, node2_dof3, v6);
 
-                    bsr_matrix->addValue(node1_dof3, node2_dof1, v7);
-                    bsr_matrix->addValue(node1_dof3, node2_dof2, v8);
-                    bsr_matrix->addValue(node1_dof3, node2_dof3, v9);
-                  }
-                  else {
-                    m_linear_system.matrixAddValue(node1_dof1, node2_dof1, v1);
-                    m_linear_system.matrixAddValue(node1_dof1, node2_dof2, v2);
-                    m_linear_system.matrixAddValue(node1_dof1, node2_dof3, v3);
-
-                    m_linear_system.matrixAddValue(node1_dof2, node2_dof1, v4);
-                    m_linear_system.matrixAddValue(node1_dof2, node2_dof2, v5);
-                    m_linear_system.matrixAddValue(node1_dof2, node2_dof3, v6);
-
-                    m_linear_system.matrixAddValue(node1_dof3, node2_dof1, v7);
-                    m_linear_system.matrixAddValue(node1_dof3, node2_dof2, v8);
-                    m_linear_system.matrixAddValue(node1_dof3, node2_dof3, v9);
-                  }
+                  m_linear_system.matrixAddValue(node1_dof3, node2_dof1, v7);
+                  m_linear_system.matrixAddValue(node1_dof3, node2_dof2, v8);
+                  m_linear_system.matrixAddValue(node1_dof3, node2_dof3, v9);
                 }
                 ++n2_index;
               }
@@ -291,41 +166,17 @@ _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
           Face face = *iface;
           Real area = ArcaneFemFunctions::MeshOperation::computeAreaTria3(face, m_node_coord);
 
-          RealVector<9> Un = { {
-          m_U[face.nodeId(0)].x,
-          m_U[face.nodeId(0)].y,
-          m_U[face.nodeId(0)].z,
-          m_U[face.nodeId(1)].x,
-          m_U[face.nodeId(1)].y,
-          m_U[face.nodeId(1)].z,
-          m_U[face.nodeId(2)].x,
-          m_U[face.nodeId(2)].y,
-          m_U[face.nodeId(2)].z,
-          } };
+          RealVector<9> Un = { { m_U[face.nodeId(0)].x, m_U[face.nodeId(0)].y, m_U[face.nodeId(0)].z,
+                                 m_U[face.nodeId(1)].x, m_U[face.nodeId(1)].y, m_U[face.nodeId(1)].z,
+                                 m_U[face.nodeId(2)].x, m_U[face.nodeId(2)].y, m_U[face.nodeId(2)].z } };
 
-          RealVector<9> Vn = { {
-          m_V[face.nodeId(0)].x,
-          m_V[face.nodeId(0)].y,
-          m_V[face.nodeId(0)].z,
-          m_V[face.nodeId(1)].x,
-          m_V[face.nodeId(1)].y,
-          m_V[face.nodeId(1)].z,
-          m_V[face.nodeId(2)].x,
-          m_V[face.nodeId(2)].y,
-          m_V[face.nodeId(2)].z,
-          } };
+          RealVector<9> Vn = { { m_V[face.nodeId(0)].x, m_V[face.nodeId(0)].y, m_V[face.nodeId(0)].z,
+                                 m_V[face.nodeId(1)].x, m_V[face.nodeId(1)].y, m_V[face.nodeId(1)].z,
+                                 m_V[face.nodeId(2)].x, m_V[face.nodeId(2)].y, m_V[face.nodeId(2)].z } };
 
-          RealVector<9> An = { {
-          m_A[face.nodeId(0)].x,
-          m_A[face.nodeId(0)].y,
-          m_A[face.nodeId(0)].z,
-          m_A[face.nodeId(1)].x,
-          m_A[face.nodeId(1)].y,
-          m_A[face.nodeId(1)].z,
-          m_A[face.nodeId(2)].x,
-          m_A[face.nodeId(2)].y,
-          m_A[face.nodeId(2)].z,
-          } };
+          RealVector<9> An = { { m_A[face.nodeId(0)].x, m_A[face.nodeId(0)].y, m_A[face.nodeId(0)].z,
+                                 m_A[face.nodeId(1)].x, m_A[face.nodeId(1)].y, m_A[face.nodeId(1)].z,
+                                 m_A[face.nodeId(2)].x, m_A[face.nodeId(2)].y, m_A[face.nodeId(2)].z } };
 
           RealMatrix<9, 9> ParaxialElementMatrixTria3 = _computeParaxialElementMatrixTria3(face);
           RealVector<9> rhs = area * (c7 * Un * ParaxialElementMatrixTria3 - c8 * Vn * ParaxialElementMatrixTria3 + c9 * An * ParaxialElementMatrixTria3);
@@ -340,7 +191,7 @@ _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
           rhs_values[node_dof.dofId(face.nodeId(2), 1)] += rhs(7);
           rhs_values[node_dof.dofId(face.nodeId(2), 2)] += rhs(8);
 
-          if (t <= dt || m_reassemble_dok_matrix) {
+          if (t <= dt) {
             ParaxialElementMatrixTria3 = area * c7 * ParaxialElementMatrixTria3;
             Int32 n1_index = 0;
             for (Node node1 : face.nodes()) {
@@ -366,32 +217,17 @@ _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
                   DoFLocalId node2_dof2 = node_dof.dofId(node2, 1);
                   DoFLocalId node2_dof3 = node_dof.dofId(node2, 2);
 
-                  if (bsr_matrix) {
-                    bsr_matrix->addValue(node1_dof1, node2_dof1, v1);
-                    bsr_matrix->addValue(node1_dof1, node2_dof2, v2);
-                    bsr_matrix->addValue(node1_dof1, node2_dof3, v3);
+                  m_linear_system.matrixAddValue(node1_dof1, node2_dof1, v1);
+                  m_linear_system.matrixAddValue(node1_dof1, node2_dof2, v2);
+                  m_linear_system.matrixAddValue(node1_dof1, node2_dof3, v3);
 
-                    bsr_matrix->addValue(node1_dof2, node2_dof1, v4);
-                    bsr_matrix->addValue(node1_dof2, node2_dof2, v5);
-                    bsr_matrix->addValue(node1_dof2, node2_dof3, v6);
+                  m_linear_system.matrixAddValue(node1_dof2, node2_dof1, v4);
+                  m_linear_system.matrixAddValue(node1_dof2, node2_dof2, v5);
+                  m_linear_system.matrixAddValue(node1_dof2, node2_dof3, v6);
 
-                    bsr_matrix->addValue(node1_dof3, node2_dof1, v7);
-                    bsr_matrix->addValue(node1_dof3, node2_dof2, v8);
-                    bsr_matrix->addValue(node1_dof3, node2_dof3, v9);
-                  }
-                  else {
-                    m_linear_system.matrixAddValue(node1_dof1, node2_dof1, v1);
-                    m_linear_system.matrixAddValue(node1_dof1, node2_dof2, v2);
-                    m_linear_system.matrixAddValue(node1_dof1, node2_dof3, v3);
-
-                    m_linear_system.matrixAddValue(node1_dof2, node2_dof1, v4);
-                    m_linear_system.matrixAddValue(node1_dof2, node2_dof2, v5);
-                    m_linear_system.matrixAddValue(node1_dof2, node2_dof3, v6);
-
-                    m_linear_system.matrixAddValue(node1_dof3, node2_dof1, v7);
-                    m_linear_system.matrixAddValue(node1_dof3, node2_dof2, v8);
-                    m_linear_system.matrixAddValue(node1_dof3, node2_dof3, v9);
-                  }
+                  m_linear_system.matrixAddValue(node1_dof3, node2_dof1, v7);
+                  m_linear_system.matrixAddValue(node1_dof3, node2_dof2, v8);
+                  m_linear_system.matrixAddValue(node1_dof3, node2_dof3, v9);
                 }
                 ++n2_index;
               }
@@ -401,4 +237,160 @@ _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
         }
     }
   }
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void FemModuleSoildynamics::
+_applyParaxialGpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof)
+{
+  if (options()->paraxialBoundaryCondition().size() == 0)
+    return;
+
+  auto* queue = acceleratorMng()->defaultQueue();
+  auto face_node = UnstructuredMeshConnectivityView(mesh()).faceNode();
+  FaceInfoListView face_info(mesh()->faceFamily());
+  const Int32 dimension = mesh()->dimension();
+  const Real primary_speed = cp;
+  const Real secondary_speed = cs;
+  const Real c7_copy = c7;
+  const Real c8_copy = c8;
+  const Real c9_copy = c9;
+  const bool assemble_matrix = t <= dt;
+
+  for (const auto& bc : options()->paraxialBoundaryCondition()) {
+    FaceGroup faces = bc->surface();
+    info() << "[ArcaneFem-Info] Applying constant Paraxial boundary conditions for surface " << faces.name();
+
+    auto command = makeCommand(queue);
+    auto coordinates = ax::viewIn(command, m_node_coord);
+    auto displacement = ax::viewIn(command, m_U);
+    auto velocity = ax::viewIn(command, m_V);
+    auto acceleration = ax::viewIn(command, m_A);
+    auto rhs = ax::viewInOut(command, rhs_values);
+
+    if (dimension == 2) {
+      command << RUNCOMMAND_ENUMERATE(FaceLocalId, face, faces)
+      {
+        const Real length = FemUtils::Gpu::MeshOperation::computeLengthEdge2(face, face_node, coordinates);
+        const NodeLocalId node0 = face_node.nodeId(face, 0);
+        const NodeLocalId node1 = face_node.nodeId(face, 1);
+
+        const RealVector<4> Un = { displacement[node0].x, displacement[node0].y,
+                                   displacement[node1].x, displacement[node1].y };
+
+        const RealVector<4> Vn = { velocity[node0].x, velocity[node0].y,
+                                   velocity[node1].x, velocity[node1].y };
+
+        const RealVector<4> An = { acceleration[node0].x, acceleration[node0].y,
+                                   acceleration[node1].x, acceleration[node1].y };
+
+        const auto matrix = computeParaxialElementMatrixEdge2Gpu(face, face_node, coordinates, face_info, primary_speed, secondary_speed);
+        const RealVector<4> face_rhs = length * (c7_copy * Un * matrix - c8_copy * Vn * matrix + c9_copy * An * matrix);
+
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 0)], face_rhs(0));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 1)], face_rhs(1));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node1, 0)], face_rhs(2));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node1, 1)], face_rhs(3));
+      };
+
+      if (assemble_matrix) {
+        m_bsr_format.assembleBoundaryBilinearAtomic<2>(faces, [=] ARCCORE_HOST_DEVICE(FaceLocalId face) {
+          const Real length = FemUtils::Gpu::MeshOperation::computeLengthEdge2(face, face_node, coordinates);
+          return (c7_copy * length) * computeParaxialElementMatrixEdge2Gpu(face, face_node, coordinates, face_info, primary_speed, secondary_speed);
+        });
+      }
+    }
+    else if (m_is_hexa8_mesh) {
+      command << RUNCOMMAND_ENUMERATE(FaceLocalId, face, faces)
+      {
+        const Real area = FemUtils::Gpu::MeshOperation::computeAreaQuad4(face, face_node, coordinates);
+        const NodeLocalId node0 = face_node.nodeId(face, 0);
+        const NodeLocalId node1 = face_node.nodeId(face, 1);
+        const NodeLocalId node2 = face_node.nodeId(face, 2);
+        const NodeLocalId node3 = face_node.nodeId(face, 3);
+
+        const RealVector<12> Un = {{ displacement[node0].x, displacement[node0].y, displacement[node0].z,
+                                     displacement[node1].x, displacement[node1].y, displacement[node1].z,
+                                     displacement[node2].x, displacement[node2].y, displacement[node2].z,
+                                     displacement[node3].x, displacement[node3].y, displacement[node3].z }};
+
+        const RealVector<12> Vn = {{ velocity[node0].x, velocity[node0].y, velocity[node0].z,
+                                     velocity[node1].x, velocity[node1].y, velocity[node1].z,
+                                     velocity[node2].x, velocity[node2].y, velocity[node2].z,
+                                     velocity[node3].x, velocity[node3].y, velocity[node3].z }};
+
+        const RealVector<12> An = {{ acceleration[node0].x, acceleration[node0].y, acceleration[node0].z,
+                                     acceleration[node1].x, acceleration[node1].y, acceleration[node1].z,
+                                     acceleration[node2].x, acceleration[node2].y, acceleration[node2].z,
+                                     acceleration[node3].x, acceleration[node3].y, acceleration[node3].z }};
+
+        const auto matrix = computeParaxialElementMatrixQuad4Gpu(face, face_node, coordinates, primary_speed, secondary_speed);
+        const RealVector<12> face_rhs = area * (c7_copy * Un * matrix - c8_copy * Vn * matrix + c9_copy * An * matrix);
+
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 0)], face_rhs(0));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 1)], face_rhs(1));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 2)], face_rhs(2));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node1, 0)], face_rhs(3));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node1, 1)], face_rhs(4));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node1, 2)], face_rhs(5));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node2, 0)], face_rhs(6));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node2, 1)], face_rhs(7));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node2, 2)], face_rhs(8));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node3, 0)], face_rhs(9));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node3, 1)], face_rhs(10));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node3, 2)], face_rhs(11));
+      };
+
+      if (assemble_matrix) {
+        m_bsr_format.assembleBoundaryBilinearAtomic<3>(faces, [=] ARCCORE_HOST_DEVICE(FaceLocalId face) {
+          const Real area = FemUtils::Gpu::MeshOperation::computeAreaQuad4(face, face_node, coordinates);
+          return (c7_copy * area) * computeParaxialElementMatrixQuad4Gpu(face, face_node, coordinates, primary_speed, secondary_speed);
+        });
+      }
+    }
+    else {
+      command << RUNCOMMAND_ENUMERATE(FaceLocalId, face, faces)
+      {
+        const Real area = FemUtils::Gpu::MeshOperation::computeAreaTria(face, face_node, coordinates);
+        const NodeLocalId node0 = face_node.nodeId(face, 0);
+        const NodeLocalId node1 = face_node.nodeId(face, 1);
+        const NodeLocalId node2 = face_node.nodeId(face, 2);
+
+        const RealVector<9> Un = {{ displacement[node0].x, displacement[node0].y, displacement[node0].z,
+                                    displacement[node1].x, displacement[node1].y, displacement[node1].z,
+                                    displacement[node2].x, displacement[node2].y, displacement[node2].z }};
+
+        const RealVector<9> Vn = {{ velocity[node0].x, velocity[node0].y, velocity[node0].z,
+                                    velocity[node1].x, velocity[node1].y, velocity[node1].z,
+                                    velocity[node2].x, velocity[node2].y, velocity[node2].z }};
+
+        const RealVector<9> An = {{ acceleration[node0].x, acceleration[node0].y, acceleration[node0].z,
+                                    acceleration[node1].x, acceleration[node1].y, acceleration[node1].z,
+                                    acceleration[node2].x, acceleration[node2].y, acceleration[node2].z }};
+
+        const auto matrix = computeParaxialElementMatrixTria3Gpu(face, face_node, coordinates, face_info, primary_speed, secondary_speed);
+        const RealVector<9> face_rhs = area * (c7_copy * Un * matrix - c8_copy * Vn * matrix + c9_copy * An * matrix);
+
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 0)], face_rhs(0));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 1)], face_rhs(1));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 2)], face_rhs(2));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node1, 0)], face_rhs(3));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node1, 1)], face_rhs(4));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node1, 2)], face_rhs(5));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node2, 0)], face_rhs(6));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node2, 1)], face_rhs(7));
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node2, 2)], face_rhs(8));
+      };
+
+      if (assemble_matrix) {
+        m_bsr_format.assembleBoundaryBilinearAtomic<3>(faces, [=] ARCCORE_HOST_DEVICE(FaceLocalId face) {
+          const Real area = FemUtils::Gpu::MeshOperation::computeAreaTria(face, face_node, coordinates);
+          return (c7_copy * area) * computeParaxialElementMatrixTria3Gpu(face, face_node, coordinates, face_info, primary_speed, secondary_speed);
+        });
+      }
+    }
+  }
+  queue->barrier();
 }

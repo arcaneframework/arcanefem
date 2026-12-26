@@ -115,6 +115,8 @@ class BSRMatrix
 
  private:
 
+  void _toCsrCpu(CsrFormat* csr_matrix);
+
   NumArray<Real, MDDim1>& _values() { return m_values; }
   NumArray<Int32, MDDim1>& _columns() { return m_columns; }
   NumArray<Int32, MDDim1>& _rowsIndex() { return m_rows_index; }
@@ -225,6 +227,9 @@ class BSRFormat
   template <class Function> inline void
   assembleBilinearAtomic(Function compute_element_matrix);
 
+  template <Int32 BlockSize, class Function> inline void
+  assembleBoundaryBilinearAtomic(const FaceGroup& faces, Function compute_face_matrix);
+
   template <class Function> inline void
   assembleBilinearOrderedPerBlockAtomicFree(Function compute_element_vectors);
 
@@ -240,6 +245,7 @@ class BSRFormat
 
   bool m_use_csr_in_linear_system = false;
   bool m_use_atomic_free = false;
+  bool m_has_cached_csr_sparsity = false;
 
   BSRMatrix m_bsr_matrix;
   CsrFormat m_csr_matrix;
@@ -377,6 +383,67 @@ assembleBilinearOrderedPerRow(Function compute_element_matrix)
         ++cur_col_node_idx;
       }
       ++cur_row_node_idx;
+    }
+  };
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+/*!
+ * Adds local face matrices to the existing BSR blocks for owned rows.
+ */
+template <Int32 BlockSize, class Function> inline void BSRFormat::
+assembleBoundaryBilinearAtomic(const FaceGroup& faces, Function compute_face_matrix)
+{
+  static_assert(BlockSize > 0);
+  if (m_bsr_matrix.nbBlock() != BlockSize)
+    ARCANE_FATAL("Boundary block size {0} does not match BSR block size {1}", BlockSize, m_bsr_matrix.nbBlock());
+
+  auto face_node = UnstructuredMeshConnectivityView(m_mesh).faceNode();
+  ItemGenericInfoListView nodes_infos(m_mesh->nodeFamily());
+  const Int32 nb_row = m_bsr_matrix.nbRow();
+  const Int32 nb_column = m_bsr_matrix.nbColumn();
+  const bool ordered_per_block = m_bsr_matrix.orderValuePerBlock();
+  constexpr Int32 block_area = BlockSize * BlockSize;
+
+  auto command = makeCommand(m_queue);
+  auto rows = viewIn(command, m_bsr_matrix._rowsIndex());
+  auto columns = viewIn(command, m_bsr_matrix._columns());
+  auto values = viewInOut(command, m_bsr_matrix._values());
+  auto row_sizes = viewIn(command, m_bsr_matrix._nbNonZeroPerRows());
+
+  command << RUNCOMMAND_ENUMERATE(FaceLocalId, face, faces)
+  {
+    const auto face_matrix = compute_face_matrix(face);
+    const Int32 nb_node = face_node.nbNode(face);
+    for (Int32 row = 0; row < nb_node; ++row) {
+      const NodeLocalId row_node = face_node.nodeId(face, row);
+      if (!nodes_infos.isOwn(row_node))
+        continue;
+
+      const Int32 row_begin = rows[row_node];
+      const Int32 row_end = row_node == nb_row - 1 ? nb_column : rows[row_node + 1];
+      const Int32 component_stride = ordered_per_block ? BlockSize : BlockSize * row_sizes[row_node];
+      for (Int32 col = 0; col < nb_node; ++col) {
+        const NodeLocalId col_node = face_node.nodeId(face, col);
+        for (Int32 block = row_begin; block < row_end; ++block) {
+          if (columns[block] != col_node)
+            continue;
+
+          const Int32 block_offset = ordered_per_block
+            ? block * block_area
+            : row_begin * block_area + (block - row_begin) * BlockSize;
+          for (Int32 i = 0; i < BlockSize; ++i) {
+            const Int32 index = block_offset + i * component_stride;
+            for (Int32 j = 0; j < BlockSize; ++j) {
+              const Real value = face_matrix(BlockSize * row + i, BlockSize * col + j);
+              Accelerator::doAtomic<Accelerator::eAtomicOperation::Add>(values[index + j], value);
+            }
+          }
+          break;
+        }
+      }
     }
   };
 }

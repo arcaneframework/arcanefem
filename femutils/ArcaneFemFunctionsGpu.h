@@ -114,6 +114,26 @@ computeAreaTria(FaceLocalId face_lid,
 
 /*---------------------------------------------------------------------------*/
 /**
+ * @brief Computes the area of a Quad4 face by splitting it along nodes 0 and 2.
+ */
+/*---------------------------------------------------------------------------*/
+
+ARCCORE_HOST_DEVICE inline Real
+computeAreaQuad4(FaceLocalId face_lid,
+                 const IndexedFaceNodeConnectivityView& fn_cv,
+                 const Accelerator::VariableNodeReal3InView& in_node_coord)
+{
+  const Real3 n0 = in_node_coord[fn_cv.nodeId(face_lid, 0)];
+  const Real3 n1 = in_node_coord[fn_cv.nodeId(face_lid, 1)];
+  const Real3 n2 = in_node_coord[fn_cv.nodeId(face_lid, 2)];
+  const Real3 n3 = in_node_coord[fn_cv.nodeId(face_lid, 3)];
+  const Real3 triangle1 = math::cross(n2 - n1, n0 - n1);
+  const Real3 triangle2 = math::cross(n0 - n3, n2 - n3);
+  return 0.5 * (triangle1.normL2() + triangle2.normL2());
+}
+
+/*---------------------------------------------------------------------------*/
+/**
  * @brief Computes the volume of a tetrahedra defined by four nodes.
  *
  * The volume is given by one-sixth of the absolute value of the determinant
@@ -137,6 +157,22 @@ computeVolumeTetra4(CellLocalId cell_lid,
 
   return math::abs(math::dot(v0, math::cross(v1, v2))) / 6.0;
 };
+
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief Computes the length of an Edge2 face using all three coordinates.
+ */
+/*---------------------------------------------------------------------------*/
+
+ARCCORE_HOST_DEVICE inline Real
+computeLengthEdge2(FaceLocalId face_lid,
+                   const IndexedFaceNodeConnectivityView& fn_cv,
+                   const Accelerator::VariableNodeReal3InView& in_node_coord)
+{
+  const Real3 n0 = in_node_coord[fn_cv.nodeId(face_lid, 0)];
+  const Real3 n1 = in_node_coord[fn_cv.nodeId(face_lid, 1)];
+  return (n1 - n0).normL2();
+}
 
 /*---------------------------------------------------------------------------*/
 /**
@@ -222,6 +258,29 @@ computeNormalTriangle(FaceLocalId face_lid,
 
   Real norm = math::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
   return { normal.x / norm, normal.y / norm, normal.z / norm };
+}
+
+/*---------------------------------------------------------------------------*/
+/**
+ * @brief Computes the unit normal of a quadrilateral face using Newell's method.
+ */
+/*---------------------------------------------------------------------------*/
+
+ARCCORE_HOST_DEVICE inline Real3
+computeNormalQuad(FaceLocalId face_lid,
+                  const IndexedFaceNodeConnectivityView& fn_cv,
+                  const Accelerator::VariableNodeReal3InView& in_node_coord)
+{
+  Real3 normal = Real3::zero();
+  const Int32 nb_node = fn_cv.nbNode(face_lid);
+  for (Int32 i = 0; i < nb_node; ++i) {
+    const Real3 current = in_node_coord[fn_cv.nodeId(face_lid, i)];
+    const Real3 next = in_node_coord[fn_cv.nodeId(face_lid, (i + 1) % nb_node)];
+    normal.x += (current.y - next.y) * (current.z + next.z);
+    normal.y += (current.z - next.z) * (current.x + next.x);
+    normal.z += (current.x - next.x) * (current.y + next.y);
+  }
+  return normal / normal.normL2();
 }
 
 /*---------------------------------------------------------------------------*/
@@ -929,6 +988,9 @@ class BoundaryConditions
 
 };
 
+//! Reads the constant traction components specified for this boundary condition.
+bool readTraction(BC::ITractionBoundaryCondition* bs, Int32 dimension, Real3& traction);
+
 class BoundaryConditions2D
 {
  public:
@@ -1006,9 +1068,17 @@ class BoundaryConditions2D
                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
                                     IMesh* mesh, Accelerator::RunQueue* queue);
 
+  static void applyTractionToRhsTria3(const FaceGroup& group, Real3 traction, const FemDoFsOnNodes& dofs_on_nodes,
+                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                     IMesh* mesh, Accelerator::RunQueue* queue);
+
   static void applyTractionToRhsQuad4(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
                                     IMesh* mesh, Accelerator::RunQueue* queue);
+
+  static void applyTractionToRhsQuad4(const FaceGroup& group, Real3 traction, const FemDoFsOnNodes& dofs_on_nodes,
+                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                     IMesh* mesh, Accelerator::RunQueue* queue);
 
   static void applyTractionToRhsQuad8(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
@@ -1097,9 +1167,17 @@ class BoundaryConditions3D
                                      const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
                                      IMesh* mesh, Accelerator::RunQueue* queue);
 
+  static void applyTractionToRhsTetra4(const FaceGroup& group, Real3 traction, const FemDoFsOnNodes& dofs_on_nodes,
+                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                     IMesh* mesh, Accelerator::RunQueue* queue);
+
   static void applyTractionToRhsHexa8(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
                                     IMesh* mesh, Accelerator::RunQueue* queue);
+
+  static void applyTractionToRhsHexa8(const FaceGroup& group, Real3 traction, const FemDoFsOnNodes& dofs_on_nodes,
+                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,
+                                     IMesh* mesh, Accelerator::RunQueue* queue);
 
   static void applyTractionToRhsHexa20(BC::ITractionBoundaryCondition* bs, const FemDoFsOnNodes& dofs_on_nodes,
                                     const VariableNodeReal3& node_coord, VariableDoFReal& rhs_values,

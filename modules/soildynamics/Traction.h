@@ -16,7 +16,7 @@
  * @brief Applies traction to the RHS vector of the linear system.
  * 
  * This function  computes  the  contribution of traction to the RHS vector 
- * of the linear system. It iterates over all cells in the mesh, calculates 
+ * of the linear system. It iterates over the boundary faces, calculates
  * the appropriate force  contributions  based on the element type and mesh 
  * dimension, and updates the RHS vector accordingly.
  * 
@@ -31,21 +31,59 @@
 void FemModuleSoildynamics::
 _applyTraction(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof)
 {
-  Int32 boundary_condition_index = 0;
   BC::IArcaneFemBC* bc = options()->boundaryConditions();
-
-  // If no boundary conditions are defined, exit the function
-  if(!bc)
+  if (!bc)
     return;
 
-  for (BC::ITractionBoundaryCondition* bs : bc->tractionBoundaryConditions()) {
+  const auto conditions = bc->tractionBoundaryConditions();
+  if (conditions.empty())
+    return;
+
+  auto* queue = acceleratorMng()->defaultQueue();
+  const Int32 dimension = mesh()->dimension();
+  if (queue->isAcceleratorPolicy()) {
+    for (Int32 index = 0; index < conditions.size(); ++index) {
+      auto* bs = conditions[index];
+      Real3 traction = Real3::zero();
+      const auto input_file = bs->getTractionInputFile();
+      if (!input_file.empty()) {
+        const auto& table_info = m_traction_case_table_list[index];
+        if (!table_info.case_table)
+          ARCANE_FATAL("CaseTable is null. Maybe there is a missing call to _readCaseTables()");
+        if (input_file != table_info.file_name)
+          ARCANE_FATAL("Incoherent CaseTable. The current CaseTable is associated to file '{0}'", table_info.file_name);
+        table_info.case_table->value(t, traction);
+      }
+      else if (!FemUtils::Gpu::readTraction(bs, dimension, traction))
+        continue;
+
+      const FaceGroup group = bs->getSurface();
+      if (dimension == 2) {
+        if (m_is_quad4_mesh)
+          FemUtils::Gpu::BoundaryConditions2D::applyTractionToRhsQuad4(group, traction, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+        else
+          FemUtils::Gpu::BoundaryConditions2D::applyTractionToRhsTria3(group, traction, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+      }
+      else if (dimension == 3) {
+        if (m_is_hexa8_mesh)
+          FemUtils::Gpu::BoundaryConditions3D::applyTractionToRhsHexa8(group, traction, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+        else
+          FemUtils::Gpu::BoundaryConditions3D::applyTractionToRhsTetra4(group, traction, m_dofs_on_nodes, m_node_coord, rhs_values, mesh(), queue);
+      }
+    }
+    queue->barrier();
+    return;
+  }
+
+  for (Int32 index = 0; index < conditions.size(); ++index) {
+    auto* bs = conditions[index];
     const auto traction_table_file_name = bs->getTractionInputFile();
     const bool is_transient_traction = !traction_table_file_name.empty();
 
-    auto transientTraction = [&](auto fn) { fn(bs, t, boundary_condition_index, m_traction_case_table_list, node_dof, m_node_coord, rhs_values); };
+    auto transientTraction = [&](auto fn) { fn(bs, t, index, m_traction_case_table_list, node_dof, m_node_coord, rhs_values); };
     auto constantTraction = [&](auto fn) { fn(bs, node_dof, m_node_coord, rhs_values); };
 
-    if (mesh()->dimension() == 2) {
+    if (dimension == 2) {
       if (m_is_quad4_mesh)
         is_transient_traction ? transientTraction(ArcaneFemFunctions::BoundaryConditions2D::applyTractionTableToRhsQuad4)
                               : constantTraction(ArcaneFemFunctions::BoundaryConditions2D::applyTractionToRhsQuad4);
@@ -53,7 +91,7 @@ _applyTraction(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
         is_transient_traction ? transientTraction(ArcaneFemFunctions::BoundaryConditions2D::applyTractionTableToRhsTria3)
                               : constantTraction(ArcaneFemFunctions::BoundaryConditions2D::applyTractionToRhsTria3);
     }
-    else if (mesh()->dimension() == 3) {
+    else if (dimension == 3) {
       if (m_is_hexa8_mesh)
         is_transient_traction ? transientTraction(ArcaneFemFunctions::BoundaryConditions3D::applyTractionTableToRhsHexa8)
                               : constantTraction(ArcaneFemFunctions::BoundaryConditions3D::applyTractionToRhsHexa8);

@@ -36,18 +36,14 @@ compute()
   if (t >= tmax)
     subDomain()->timeLoopMng()->stopComputeLoop(true);
 
-  info() << "Time iteration at t : " << t << " (s) ";
+  info() << "[ArcaneFem-Info] Time iteration at t : " << t << " (s) ";
 
-  // Set if we want to keep the matrix structure between calls.
-  // The matrix has to have the same structure (same structure for non-zero)
-  bool keep_struct = true;
-  if (m_linear_system.isInitialized() && keep_struct) {
-    m_linear_system.clearValues();
-  }
-  else {
+  // The matrix is built at the first iteration and then kept.
+  if (!m_linear_system.isInitialized()) {
     m_linear_system.reset();
     m_linear_system.setLinearSystemFactory(options()->linearSystem());
-    m_linear_system.initialize(subDomain(),  acceleratorMng()->defaultRunner(), m_dofs_on_nodes.dofFamily(), "Solver");
+    m_linear_system.initialize(subDomain(), acceleratorMng()->defaultRunner(), m_dofs_on_nodes.dofFamily(), "Solver");
+    //m_linear_system.clearValues();
   }
 
   if (m_petsc_flags != NULL){
@@ -245,7 +241,6 @@ _readCaseTables()
     if (bs->method() == "displacement-based") {
       const String enforcementMethod = bs->enforceDirichletMethod();
       if (enforcementMethod == "RowElimination" || enforcementMethod == "RowColumnElimination") {
-        m_reassemble_dok_matrix = m_matrix_format == "DOK";
         m_has_row_column_elimination |= enforcementMethod == "RowColumnElimination";
       }
       else if (enforcementMethod != "Penalty") {
@@ -257,9 +252,6 @@ _readCaseTables()
     CaseTable* case_table = readFileAsCaseTable(pm, bs->doubleCoupleInputFile(), 1);
     m_double_couple_sources.add(DoubleCoupleSource{ case_table, nodes });
   }
-
-  // Row-column elimination needs the original coefficients for each RHS.
-  m_reassemble_dok_matrix |= m_has_row_column_elimination && m_matrix_format == "DOK";
 }
 
 /*---------------------------------------------------------------------------*/
@@ -268,6 +260,11 @@ _readCaseTables()
 void FemModuleSoildynamics::
 _updateVariables()
 {
+  if (acceleratorMng()->defaultQueue()->isAcceleratorPolicy()) {
+    _updateVariablesGpu();
+    return;
+  }
+
   info() << "[ArcaneFem-Info] Started module  _updateVariables()";
   Real elapsedTime = platform::getRealTime();
 
@@ -321,38 +318,91 @@ _updateVariables()
 /*---------------------------------------------------------------------------*/
 
 void FemModuleSoildynamics::
+_updateVariablesGpu()
+{
+  info() << "[ArcaneFem-Info] Started module  _updateVariablesGpu()";
+  const Real start_time = platform::getRealTime();
+  auto* queue = acceleratorMng()->defaultQueue();
+  auto node_dof = m_dofs_on_nodes.nodeDoFConnectivityView();
+  const Int32 dimension = mesh()->dimension();
+
+  {
+    auto command = makeCommand(queue);
+    auto solution = ax::viewIn(command, m_linear_system.solutionVariable());
+    auto new_displacement = ax::viewOut(command, m_dU);
+
+    command << RUNCOMMAND_ENUMERATE(NodeLocalId, node, ownNodes())
+    {
+      Real3 displacement = Real3::zero();
+      for (Int32 i = 0; i < dimension; ++i)
+        displacement[i] = solution[node_dof.dofId(node, i)];
+      new_displacement[node] = displacement;
+    };
+  }
+  queue->barrier();
+
+  m_dU.synchronize();
+  m_U.synchronize();
+  m_V.synchronize();
+  m_A.synchronize();
+
+  const Real time_step = dt;
+  const Real gamma_copy = gamma;
+  const Real beta_dt2 = beta * (dt * dt);
+  const Real beta_factor = (1. - 2. * beta) / (2. * beta);
+  const Real gamma_factor = 1. - gamma;
+  {
+    auto command = makeCommand(queue);
+    auto new_displacement = ax::viewIn(command, m_dU);
+    auto displacement = ax::viewInOut(command, m_U);
+    auto velocity = ax::viewInOut(command, m_V);
+    auto acceleration = ax::viewInOut(command, m_A);
+
+    command << RUNCOMMAND_ENUMERATE(NodeLocalId, node, allNodes())
+    {
+      const Real3 next_displacement = new_displacement[node];
+      Real3 u = displacement[node];
+      Real3 v = velocity[node];
+      Real3 a = acceleration[node];
+      for (Int32 i = 0; i < dimension; ++i) {
+        const Real next_acceleration = (next_displacement[i] - u[i] - time_step * v[i]) / beta_dt2 - beta_factor * a[i];
+        v[i] += time_step * (gamma_factor * a[i] + gamma_copy * next_acceleration);
+        a[i] = next_acceleration;
+        u[i] = next_displacement[i];
+      }
+      displacement[node] = u;
+      velocity[node] = v;
+      acceleration[node] = a;
+    };
+  }
+  queue->barrier();
+
+  const Real elapsed_time = platform::getRealTime() - start_time;
+  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "update-variables", elapsed_time);
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void FemModuleSoildynamics::
 _assembleLinearOperator()
 {
   info() << "[ArcaneFem-Info] Started module _assembleLinearOperator()";
   Real elapsedTime = platform::getRealTime();
 
-  // Determine if using BSR format
-  bool use_bsr = (m_matrix_format == "BSR" || m_matrix_format == "AF-BSR");
-  BSRMatrix* bsr_matrix = use_bsr ? &(m_bsr_format.matrix()) : nullptr;
-
   // Temporary variable to keep values for the RHS part of the linear system
   VariableDoFReal& rhs_values(m_linear_system.rhsVariable());
-  rhs_values.fill(0.0);
+  auto* queue = acceleratorMng()->defaultQueue();
+  rhs_values.fill(0.0, queue);
 
   auto node_dof(m_dofs_on_nodes.nodeDoFConnectivityView());
 
   // Apply all boundary conditions and source terms
   _applySourceTerm(rhs_values, node_dof);
   _applyTraction(rhs_values, node_dof);
-  _applyParaxial(rhs_values, node_dof, bsr_matrix);
+  _applyParaxial(rhs_values, node_dof);
   _applyDoubleCouple(rhs_values, node_dof);
   _applyDirichlet(rhs_values, node_dof);
-
-  // Todo: Move this to elimination helper class and call it from there.
-  if (m_has_row_column_elimination && subDomain()->parallelMng()->isParallel()) {
-    auto elimination = m_linear_system.rowColumnEliminationHelper();
-    elimination.getEliminationInfo().synchronize();
-    elimination.getEliminationValue().synchronize();
-  }
-
-  // Convert BSR format to linear system if needed
-  if (use_bsr)
-    m_bsr_format.toLinearSystem(m_linear_system);
 
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "rhs-vector-assembly", elapsedTime);
@@ -364,32 +414,29 @@ _assembleLinearOperator()
 void FemModuleSoildynamics::
 _assembleBilinearOperator()
 {
-  // Todo: Add GPU assembly for Quad4 and Hexa8 elements. For now, only Tria3 and Tetra4 are supported on GPU.
   info() << "[ArcaneFem-Info] Started module  _assembleBilinearOperator()";
   Real elapsedTime = platform::getRealTime();
 
-  if (t <= dt || m_reassemble_dok_matrix) {
+  if (t <= dt) {
     const bool use_bsr = m_matrix_format == "BSR" || m_matrix_format == "AF-BSR";
     if (m_matrix_format != "DOK" && !use_bsr)
       ARCANE_FATAL("Unsupported matrix type, only DOK| BSR | AF-BSR is supported.");
 
-    if (use_bsr && !m_is_quad4_mesh && !m_is_hexa8_mesh) {
-      if (mesh()->dimension() == 2)
+    if (use_bsr) {
+      if (m_is_quad4_mesh)
+        _assembleBilinearOperatorQuad4Gpu();
+      else if (m_is_hexa8_mesh)
+        _assembleBilinearOperatorHexa8Gpu();
+      else if (mesh()->dimension() == 2)
         _assembleBilinearOperatorTria3Gpu();
       else if (mesh()->dimension() == 3)
         _assembleBilinearOperatorTetra4Gpu();
     }
     else {
-      BSRMatrix* bsr_matrix = nullptr;
-      if (use_bsr) {
-        m_bsr_format.computeSparsity();
-        bsr_matrix = &m_bsr_format.matrix();
-      }
-
       if (m_is_quad4_mesh)
-        _assembleBilinearOperatorCpu<8>([this](const Cell& cell) { return _computeElementMatrixQuad4(cell); }, bsr_matrix);
+        _assembleBilinearOperatorCpu<8>([this](const Cell& cell) { return _computeElementMatrixQuad4(cell); });
       else if (m_is_hexa8_mesh)
-        _assembleBilinearOperatorCpu<24>([this](const Cell& cell) { return _computeElementMatrixHexa8(cell); }, bsr_matrix);
+        _assembleBilinearOperatorCpu<24>([this](const Cell& cell) { return _computeElementMatrixHexa8(cell); });
       else if (mesh()->dimension() == 2)
         _assembleBilinearOperatorCpu<6>([this](const Cell& cell) { return _computeElementMatrixTria3(cell); });
       else if (mesh()->dimension() == 3)
@@ -444,6 +491,45 @@ _assembleBilinearOperatorTetra4Gpu()
 }
 
 /*---------------------------------------------------------------------------*/
+void FemModuleSoildynamics::
+_assembleBilinearOperatorQuad4Gpu()
+{
+  auto cell_node = UnstructuredMeshConnectivityView(mesh()).cellNode();
+  auto command = makeCommand(acceleratorMng()->defaultQueue());
+  auto coordinates = ax::viewIn(command, m_node_coord);
+  const Real c0_copy = c0;
+  const Real c1_copy = c1;
+  const Real c2_copy = c2;
+
+  m_bsr_format.computeSparsity();
+  if (m_matrix_format == "BSR")
+    m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixQuad4Gpu(cell_lid, cell_node, coordinates, c0_copy, c1_copy, c2_copy); });
+  else
+    m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 row_node) { return computeElementVectorQuad4Gpu(cell_lid, cell_node, coordinates, c0_copy, c1_copy, c2_copy, row_node); });
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void FemModuleSoildynamics::
+_assembleBilinearOperatorHexa8Gpu()
+{
+  auto cell_node = UnstructuredMeshConnectivityView(mesh()).cellNode();
+  auto command = makeCommand(acceleratorMng()->defaultQueue());
+  auto coordinates = ax::viewIn(command, m_node_coord);
+  const Real c0_copy = c0;
+  const Real c1_copy = c1;
+  const Real c2_copy = c2;
+
+  m_bsr_format.computeSparsity();
+  if (m_matrix_format == "BSR")
+    m_bsr_format.assembleBilinearAtomic([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid) { return computeElementMatrixHexa8Gpu(cell_lid, cell_node, coordinates, c0_copy, c1_copy, c2_copy); });
+  else
+    m_bsr_format.assembleBilinearAtomicFree([=] ARCCORE_HOST_DEVICE(CellLocalId cell_lid, Int32 row_node) { return computeElementVectorHexa8Gpu(cell_lid, cell_node, coordinates, c0_copy, c1_copy, c2_copy, row_node); });
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
 /**
  * @brief Assembles the FEM bilinear operator on CPU.
  *
@@ -453,13 +539,12 @@ _assembleBilinearOperatorTetra4Gpu()
  *
  * @tparam N Total DOF size (nodes_per_element × dimensions).
  * @param compute_element_matrix function computing cell's element stiffness matrix.
- * @param bsr_matrix the matrix to fill when using BSR assembly.
  */
 /*---------------------------------------------------------------------------*/
 
 template <int N>
 void FemModuleSoildynamics::
-_assembleBilinearOperatorCpu(const std::function<RealMatrix<N, N>(const Cell&)>& compute_element_matrix, BSRMatrix* bsr_matrix)
+_assembleBilinearOperatorCpu(const std::function<RealMatrix<N, N>(const Cell&)>& compute_element_matrix)
 {
   const Int32 dim = mesh()->dimension();
   auto node_dof(m_dofs_on_nodes.nodeDoFConnectivityView());
@@ -478,10 +563,7 @@ _assembleBilinearOperatorCpu(const std::function<RealMatrix<N, N>(const Cell&)>&
             for (Int32 j = 0; j < dim; ++j) {
               DoFLocalId dof2 = node_dof.dofId(node2, j);
               Real value = K_e(dim * n1_index + i, dim * n2_index + j);
-              if (bsr_matrix)
-                bsr_matrix->addValue(dof1, dof2, value);
-              else
-                m_linear_system.matrixAddValue(dof1, dof2, value);
+              m_linear_system.matrixAddValue(dof1, dof2, value);
             }
           }
           ++n2_index;
@@ -501,7 +583,16 @@ _solve()
   info() << "[ArcaneFem-Info] Started module  _solve()";
   Real elapsedTime = platform::getRealTime();
 
-  m_linear_system.applyLinearSystemTransformationAndSolve();
+  // Matrix: only on the first iteration (or when a DOK matrix is reassembled)
+  if (t <= dt) {
+    if (m_matrix_format == "BSR" || m_matrix_format == "AF-BSR")
+      m_bsr_format.toLinearSystem(m_linear_system);
+    m_linear_system.applyMatrixTransformation(); // saves A(i,j), then eliminates
+  }
+
+  // RHS: every iteration
+  m_linear_system.applyRHSTransformation(); // b(i) -= A(i,j)*value, b(j) = value
+  m_linear_system.solve();
 
   elapsedTime = platform::getRealTime() - elapsedTime;
   ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "solve-linear-system", elapsedTime);
