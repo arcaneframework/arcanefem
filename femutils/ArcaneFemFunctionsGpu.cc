@@ -239,6 +239,14 @@ applyDirichletToNodeGroupViaRowOrRowColumnElimination(Byte elimination_type, con
       in_out_elimination_value[dof_id] = value;
     }
   };
+
+  // Ghost DoFs need the info and value set by their owner rank.
+  // Collective call: every rank must call this function, even with an empty group.
+  if (elimination_type == ELIMINATE_ROW_COLUMN) {
+    queue->barrier(); // in case the queue is asynchronous
+    elimination_helper.getEliminationInfo().synchronize();
+    elimination_helper.getEliminationValue().synchronize();
+  }
 }
 
 /*---------------------------------------------------------------------------*/
