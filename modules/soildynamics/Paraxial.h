@@ -34,8 +34,6 @@ _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
 
     info() << "[ArcaneFem-Info] Applying constant Paraxial boundary conditions for surface " << group.name();
 
-    const bool assemble_matrix = t <= dt || m_reassemble_dok_matrix;
-
     if (mesh()->dimension() == 2) {
       ENUMERATE_ (Face, iface, group) {
         Face face = *iface;
@@ -53,7 +51,7 @@ _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
         rhs_values[node_dof.dofId(face.nodeId(1), 0)] += rhs(2);
         rhs_values[node_dof.dofId(face.nodeId(1), 1)] += rhs(3);
 
-        if (assemble_matrix) {
+        if (t <= dt) {
           ParaxialElementMatrixEdge2 = c7 * length * ParaxialElementMatrixEdge2;
           Int32 n1_index = 0;
           for (Node node1 : face.nodes()) {
@@ -119,7 +117,7 @@ _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
           rhs_values[node_dof.dofId(face.nodeId(3), 1)] += rhs(10);
           rhs_values[node_dof.dofId(face.nodeId(3), 2)] += rhs(11);
 
-          if (assemble_matrix) {
+          if (t <= dt) {
             ParaxialElementMatrix = area * c7 * ParaxialElementMatrix;
             Int32 n1_index = 0;
             for (Node node1 : face.nodes()) {
@@ -193,7 +191,7 @@ _applyParaxial(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView
           rhs_values[node_dof.dofId(face.nodeId(2), 1)] += rhs(7);
           rhs_values[node_dof.dofId(face.nodeId(2), 2)] += rhs(8);
 
-          if (assemble_matrix) {
+          if (t <= dt) {
             ParaxialElementMatrixTria3 = area * c7 * ParaxialElementMatrixTria3;
             Int32 n1_index = 0;
             for (Node node1 : face.nodes()) {

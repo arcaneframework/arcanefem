@@ -42,9 +42,8 @@ _applyDirichlet(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityVie
   if (!bc)
     return;
 
-  const bool apply_to_matrix = t <= dt || m_reassemble_dok_matrix;
   for (BC::IDirichletBoundaryCondition* bs : bc->dirichletBoundaryConditions()) {
-    if (apply_to_matrix || bs->getEnforceDirichletMethod() == "Penalty") {
+    if (t <= dt) {
       ArcaneFemFunctions::BoundaryConditions::applyDirichletToLhsAndRhs(bs, node_dof, m_linear_system, rhs_values);
     }
     else {
@@ -53,7 +52,7 @@ _applyDirichlet(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityVie
   }
 
   for (BC::IDirichletPointCondition* bs : bc->dirichletPointConditions()) {
-    if (apply_to_matrix || bs->getEnforceDirichletMethod() == "Penalty") {
+    if (t <= dt) {
       ArcaneFemFunctions::BoundaryConditions::applyPointDirichletToLhsAndRhs(bs, node_dof, m_linear_system, rhs_values);
     }
     else {
