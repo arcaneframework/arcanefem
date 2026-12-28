@@ -632,7 +632,10 @@ solve(Runner runner, CSRFormatView matrix_view,
   if (is_use_device) {
     _doCopy(na_rhs_values, Span<const Real>(rhs_variable.asArray()), &q);
     rhs_data = na_rhs_values.to1DSpan().data();
-    na_result_values.resize(dof_variable.asArray().size());
+    // The previous solution is the initial guess of the Krylov solver
+    _doCopy(na_result_values, Span<const Real>(dof_variable.asArray()), &q);
+    result_data = na_result_values.to1DSpan().data();
+    q.barrier();
   }
 
   Real v1 = platform::getRealTime();
