@@ -462,7 +462,7 @@ solve(Runner runner, CSRFormatView matrix_view,
   // m_csr_view.columns() use matrix coordinates local to sub-domain
   // We need to translate them to global matrix coordinates
   Span<const Int32> columns_index_span = csr_view.columns();
-  if (is_parallel) {
+  if (is_parallel && !is_constant_matix_cached_solver) {
     // TODO: Faire sur accélérateur et ne faire qu'une fois si la structure
     // ne change pas.
     Int64 nb_column = columns_index_span.size();
@@ -518,7 +518,7 @@ solve(Runner runner, CSRFormatView matrix_view,
     }
   }
 
-  if (is_parallel) {
+  if (is_parallel && !is_constant_matix_cached_solver) {
     // Fill 'm_parallel_rows_index' with only rows we owns
     // NOTE: This is only needed if matrix structure has changed.
     Int32 index = 0;
@@ -550,8 +550,10 @@ solve(Runner runner, CSRFormatView matrix_view,
   if (is_use_device) {
     info() << "[Hypre-Info] Prefetching memory";
     q.prefetchMemory(Accelerator::MemoryPrefetchArgs(ConstMemoryView(rows_index_span)).addAsync());
-    q.prefetchMemory(Accelerator::MemoryPrefetchArgs(ConstMemoryView(columns_index_span)).addAsync());
-    q.prefetchMemory(Accelerator::MemoryPrefetchArgs(ConstMemoryView(matrix_values)).addAsync());
+    if (!is_constant_matix_cached_solver) {
+      q.prefetchMemory(Accelerator::MemoryPrefetchArgs(ConstMemoryView(columns_index_span)).addAsync());
+      q.prefetchMemory(Accelerator::MemoryPrefetchArgs(ConstMemoryView(matrix_values)).addAsync());
+    }
 
     VariableUtils::prefetchVariableAsync(rhs_variable, &q);
     VariableUtils::prefetchVariableAsync(dof_variable, &q);
@@ -559,25 +561,29 @@ solve(Runner runner, CSRFormatView matrix_view,
   //  Span<const Int32> rows_nb_column_span = csr_view.rowsNbColumn();
   if (is_use_device && is_use_device_memory) {
     _doCopy(na_rows_index, rows_index_span, &q);
-    _doCopy(na_columns_index, columns_index_span, &q);
-    _doCopy(na_matrix_values, matrix_values, &q);
-
     rows_index_data = na_rows_index.to1DSpan().data();
-    columns_index_data = na_columns_index.to1DSpan().data();
-    matrix_values_data = na_matrix_values.to1DSpan().data();
+
+    if (!is_constant_matix_cached_solver) {
+      _doCopy(na_columns_index, columns_index_span, &q);
+      _doCopy(na_matrix_values, matrix_values, &q);
+      columns_index_data = na_columns_index.to1DSpan().data();
+      matrix_values_data = na_matrix_values.to1DSpan().data();
+    }
 
     q.barrier();
   }
-  // Fill the array containing the number of columns per row
-  {
-    auto command = makeCommand(q);
-    auto rows_nb_column_data = viewOut(command, na_rows_nb_column_data);
-    //    command << RUNCOMMAND_LOOP1(i, nb_row)
-    command << RUNCOMMAND_LOOP1(iter, nb_row)
+
+  if (!is_constant_matix_cached_solver) {
+    // Fill the array containing the number of columns per row
     {
-      auto [i] = iter(); // TODO: not needed in new Arcane versions
-      rows_nb_column_data[i] = csr_view.nbColumnForRow(i);
-    };
+      auto command = makeCommand(q);
+      auto rows_nb_column_data = viewOut(command, na_rows_nb_column_data);
+      command << RUNCOMMAND_LOOP1(iter, nb_row)
+      {
+        auto [i] = iter(); // TODO: not needed in new Arcane versions
+        rows_nb_column_data[i] = csr_view.nbColumnForRow(i);
+      };
+    }
   }
   if (!is_constant_matix_cached_solver) {
     Timer::Action ta1(tstat, "HypreLinearSystemBuildMatrix");
