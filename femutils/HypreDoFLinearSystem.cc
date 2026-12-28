@@ -130,8 +130,46 @@ class HypreSolver
     info() << "[Hypre-Info] Creating HypreDoFLinearSystemImpl()";
   }
 
+  //! Destroy the objects kept between two calls to solve()
+  void freeCachedObjects()
+  {
+    if (!m_cached_solver)
+      return;
+
+    switch (m_solver) {
+    case solver::CG:
+      HYPRE_ParCSRPCGDestroy(m_cached_solver);
+      break;
+    case solver::GMRES:
+      HYPRE_ParCSRGMRESDestroy(m_cached_solver);
+      break;
+    case solver::FGMRES:
+      HYPRE_ParCSRFlexGMRESDestroy(m_cached_solver);
+      break;
+    case solver::BICGSTAB:
+      HYPRE_ParCSRBiCGSTABDestroy(m_cached_solver);
+      break;
+    }
+    if (m_preconditioner == preconditioner::AMG)
+      HYPRE_BoomerAMGDestroy(m_cached_precond);
+    else if (m_preconditioner == preconditioner::BJACOBI)
+      HYPRE_ILUDestroy(m_cached_precond);
+
+    for (HYPRE_IJVector vector : m_ij_near_null_vectors)
+      HYPRE_IJVectorDestroy(vector);
+    m_ij_near_null_vectors.clear();
+    m_par_near_null_vectors.clear();
+    HYPRE_IJMatrixDestroy(m_ij_A);
+
+    m_ij_A = nullptr;
+    m_parcsr_A = nullptr;
+    m_cached_solver = nullptr;
+    m_cached_precond = nullptr;
+  }
+
   ~HypreSolver()
   {
+    freeCachedObjects(); // must be done before HYPRE_Finalize
     info() << "[Hypre-Info] Calling HYPRE_Finalize";
 #if HYPRE_RELEASE_NUMBER >= 21500
     HYPRE_Finalize(); // must be the last HYPRE function call //
@@ -152,7 +190,7 @@ class HypreSolver
   void solve(Runner runner, CSRFormatView matrix_view,
              VariableDoFReal& solution_variable, VariableDoFReal& rhs_variable,
              bool has_near_null_space, MDSpan<const Real, MDDim2> near_null_space_values,
-             Int32 near_null_space_block_size);
+             Int32 near_null_space_block_size, bool is_matrix_constant);
 
   void setSolverCommandLineArguments(const CommandLineArguments& args)
   {
@@ -201,6 +239,14 @@ class HypreSolver
 
   solver m_solver = solver::CG;
   preconditioner m_preconditioner = preconditioner::AMG;
+
+  //! Objects kept between calls when the matrix is constant
+  HYPRE_IJMatrix m_ij_A = nullptr;
+  HYPRE_ParCSRMatrix m_parcsr_A = nullptr;
+  HYPRE_Solver m_cached_solver = nullptr;
+  HYPRE_Solver m_cached_precond = nullptr;
+  UniqueArray<HYPRE_IJVector> m_ij_near_null_vectors;
+  UniqueArray<HYPRE_ParVector> m_par_near_null_vectors;
 
  private:
 
@@ -274,7 +320,7 @@ void HypreSolver::
 solve(Runner runner, CSRFormatView matrix_view,
       VariableDoFReal& solution_variable, VariableDoFReal& rhs_variable,
       bool has_near_null_space, MDSpan<const Real, MDDim2> near_null_space_values,
-      Int32 near_null_space_block_size)
+      Int32 near_null_space_block_size, bool is_matrix_constant)
 {
   const bool do_debug_print = false;
 
@@ -361,8 +407,17 @@ solve(Runner runner, CSRFormatView matrix_view,
 
   // setup IJ matrix A //
 
-  HYPRE_IJMatrix ij_A = nullptr;
-  HYPRE_ParCSRMatrix parcsr_A = nullptr;
+  // Reuse the matrix, solver and preconditioner if the matrix is constant
+  const bool is_constant_matix_cached_solver = is_matrix_constant && m_cached_solver;
+  if (!is_constant_matix_cached_solver)
+    freeCachedObjects();
+
+  HYPRE_IJMatrix& ij_A = m_ij_A;
+  HYPRE_ParCSRMatrix& parcsr_A = m_parcsr_A;
+  HYPRE_Solver& solver = m_cached_solver;
+  HYPRE_Solver& precond = m_cached_precond;
+  UniqueArray<HYPRE_IJVector>& ij_near_null_vectors = m_ij_near_null_vectors;
+  UniqueArray<HYPRE_ParVector>& par_near_null_vectors = m_par_near_null_vectors;
 
   const bool do_dump_matrix = false;
 
@@ -381,7 +436,8 @@ solve(Runner runner, CSRFormatView matrix_view,
   const int last_row = m_first_own_row + m_nb_own_row - 1;
 
   info() << "[Hypre-Info] CreateMatrix first_row=" << first_row << " last_row " << last_row;
-  hypreCheck("IJMatrixCreate", HYPRE_IJMatrixCreate(mpi_comm, first_row, last_row, first_row, last_row, &ij_A));
+  if (!is_constant_matix_cached_solver)
+    hypreCheck("IJMatrixCreate", HYPRE_IJMatrixCreate(mpi_comm, first_row, last_row, first_row, last_row, &ij_A));
 
   if (do_debug_print) {
     ENUMERATE_ (DoF, idof, dof_family->allItems().own()) {
@@ -393,12 +449,14 @@ solve(Runner runner, CSRFormatView matrix_view,
   //int* rows_nb_column_data = const_cast<int*>(csr_view.rowsNbColumn().data());
 
   Real m1 = platform::getRealTime();
-  hypreCheck("IJMatrixSetObjectType", HYPRE_IJMatrixSetObjectType(ij_A, HYPRE_PARCSR));
+  if (!is_constant_matix_cached_solver) {
+    hypreCheck("IJMatrixSetObjectType", HYPRE_IJMatrixSetObjectType(ij_A, HYPRE_PARCSR));
 #if HYPRE_RELEASE_NUMBER >= 22700
-  hypreCheck("IJMatrixInitialize_v2", HYPRE_IJMatrixInitialize_v2(ij_A, hypre_memory));
+    hypreCheck("IJMatrixInitialize_v2", HYPRE_IJMatrixInitialize_v2(ij_A, hypre_memory));
 #else
-  hypreCheck("IJMatrixInitialize", HYPRE_IJMatrixInitialize(ij_A));
+    hypreCheck("IJMatrixInitialize", HYPRE_IJMatrixInitialize(ij_A));
 #endif
+  }
   // m_csr_view.columns() use matrix coordinates local to sub-domain
   // We need to translate them to global matrix coordinates
   Span<const Int32> columns_index_span = csr_view.columns();
@@ -519,7 +577,7 @@ solve(Runner runner, CSRFormatView matrix_view,
       rows_nb_column_data[i] = csr_view.nbColumnForRow(i);
     };
   }
-  {
+  if (!is_constant_matix_cached_solver) {
     Timer::Action ta1(tstat, "HypreLinearSystemBuildMatrix");
     // GPU pointers; efficient in large chunks //
     HYPRE_IJMatrixSetValues(ij_A,
@@ -548,8 +606,6 @@ solve(Runner runner, CSRFormatView matrix_view,
   HYPRE_ParVector parvector_b = nullptr;
   HYPRE_IJVector ij_vector_x = nullptr;
   HYPRE_ParVector parvector_x = nullptr;
-  UniqueArray<HYPRE_IJVector> ij_near_null_vectors;
-  UniqueArray<HYPRE_ParVector> par_near_null_vectors;
 
   hypreCheck("IJVectorCreate", HYPRE_IJVectorCreate(mpi_comm, first_row, last_row, &ij_vector_b));
   hypreCheck("IJVectorSetObjectType", HYPRE_IJVectorSetObjectType(ij_vector_b, HYPRE_PARCSR));
@@ -594,7 +650,7 @@ solve(Runner runner, CSRFormatView matrix_view,
              HYPRE_IJVectorAssemble(ij_vector_x));
   HYPRE_IJVectorGetObject(ij_vector_x, (void**)&parvector_x);
 
-  if (has_near_null_space) {
+  if (has_near_null_space && !is_constant_matix_cached_solver) {
     const auto& modes = near_null_space_values;
     const Int32 nb_mode = modes.extent0();
     ij_near_null_vectors.resize(nb_mode);
@@ -657,8 +713,7 @@ solve(Runner runner, CSRFormatView matrix_view,
     pm->barrier();
   }
 
-  HYPRE_Solver solver = nullptr;
-  {
+  if (!is_constant_matix_cached_solver) {
     Timer::Action ta1(tstat, "HypreSetSolver");
 
     switch (m_solver) {
@@ -703,8 +758,7 @@ solve(Runner runner, CSRFormatView matrix_view,
     }
   }
 
-  HYPRE_Solver precond = nullptr;
-  {
+  if (!is_constant_matix_cached_solver) {
     Timer::Action ta1(tstat, "HypreSetPrecond");
 
     switch (m_preconditioner) {
@@ -822,7 +876,7 @@ solve(Runner runner, CSRFormatView matrix_view,
   }
 
   Real a1 = platform::getRealTime();
-  {
+  if (!is_constant_matix_cached_solver) {
     Timer::Action ta1(tstat, "HypreSetup");
 
     switch (m_solver) {
@@ -927,48 +981,9 @@ solve(Runner runner, CSRFormatView matrix_view,
                                        dof_variable.asArray().data()));
   }
 
-  // Free matrix and vectors
-  hypreCheck("IJMatrixDestroy", HYPRE_IJMatrixDestroy(ij_A));
+  // The matrix, solver and preconditioner are kept: see freeCachedObjects()
   hypreCheck("IJVectorDestroy", HYPRE_IJVectorDestroy(ij_vector_b));
   hypreCheck("IJVectorDestroy", HYPRE_IJVectorDestroy(ij_vector_x));
-  {
-    // Free solver
-    switch (m_solver) {
-    case solver::CG:
-      HYPRE_ParCSRPCGDestroy(solver);
-      break;
-    case solver::GMRES:
-      HYPRE_ParCSRGMRESDestroy(solver);
-      break;
-    case solver::FGMRES:
-      HYPRE_ParCSRFlexGMRESDestroy(solver);
-      break;
-    case solver::BICGSTAB:
-      HYPRE_ParCSRBiCGSTABDestroy(solver);
-      break;
-    default:
-      ARCANE_FATAL("Hypre solver type not correct use: cg|gmres|fgmres|bicgstab");
-      break;
-    }
-  }
-  {
-    // Free preconditioner
-    switch (m_preconditioner) {
-    case preconditioner::AMG:
-      HYPRE_BoomerAMGDestroy(precond);
-      break;
-    case preconditioner::JACOBI:
-      break;
-    case preconditioner::BJACOBI:
-      HYPRE_ILUDestroy(precond);
-      break;
-    default:
-      ARCANE_FATAL("Hypre preconditioner type not correct use: amg|jacobi|bjacobi");
-      break;
-    }
-  }
-  for (HYPRE_IJVector vector : ij_near_null_vectors)
-    hypreCheck("IJVectorDestroy", HYPRE_IJVectorDestroy(vector));
 }
 
 /*---------------------------------------------------------------------------*/
@@ -1002,7 +1017,13 @@ class HypreDoFLinearSystemImpl
   void solve() override
   {
     m_hypre_solver->solve(runner(), this->getCSRValues(), solutionVariable(), rhsVariable(),
-                          hasNearNullSpace(), nearNullSpaceValues(), nearNullSpaceBlockSize());
+                          hasNearNullSpace(), nearNullSpaceValues(), nearNullSpaceBlockSize(), isMatrixValuesConstant());
+  }
+
+  void clearValues() override
+  {
+    m_hypre_solver->freeCachedObjects();
+    CsrDoFLinearSystemImpl::clearValues();
   }
 
   void setSolverCommandLineArguments(const CommandLineArguments& args) override
@@ -1047,7 +1068,13 @@ class HypreDoKDoFLinearSystemImpl
     convertToCSRMatrix();
     CsrFormatMatrixView csr_view = getCsrFormatMatrixView();
     m_hypre_solver->solve(runner(), csr_view, solutionVariable(), rhsVariable(),
-                          hasNearNullSpace(), nearNullSpaceValues(), nearNullSpaceBlockSize());
+                          hasNearNullSpace(), nearNullSpaceValues(), nearNullSpaceBlockSize(), isMatrixValuesConstant());
+  }
+
+  void clearValues() override
+  {
+    m_hypre_solver->freeCachedObjects();
+    DoKDoFLinearSystemImpl::clearValues();
   }
 
   void setSolverCommandLineArguments(const CommandLineArguments& args) override
