@@ -160,6 +160,10 @@ class HypreSolver
     m_ij_near_null_vectors.clear();
     m_par_near_null_vectors.clear();
     HYPRE_IJMatrixDestroy(m_ij_A);
+    HYPRE_IJVectorDestroy(m_ij_vector_b);
+    HYPRE_IJVectorDestroy(m_ij_vector_x);
+    m_ij_vector_b = nullptr;
+    m_ij_vector_x = nullptr;
 
     m_ij_A = nullptr;
     m_parcsr_A = nullptr;
@@ -243,6 +247,8 @@ class HypreSolver
   //! Objects kept between calls when the matrix is constant
   HYPRE_IJMatrix m_ij_A = nullptr;
   HYPRE_ParCSRMatrix m_parcsr_A = nullptr;
+  HYPRE_IJVector m_ij_vector_b = nullptr;
+  HYPRE_IJVector m_ij_vector_x = nullptr;
   HYPRE_Solver m_cached_solver = nullptr;
   HYPRE_Solver m_cached_precond = nullptr;
   UniqueArray<HYPRE_IJVector> m_ij_near_null_vectors;
@@ -610,21 +616,24 @@ solve(Runner runner, CSRFormatView matrix_view,
     pm->barrier();
   }
 
-  HYPRE_IJVector ij_vector_b = nullptr;
+  HYPRE_IJVector& ij_vector_b = m_ij_vector_b;
   HYPRE_ParVector parvector_b = nullptr;
-  HYPRE_IJVector ij_vector_x = nullptr;
+  HYPRE_IJVector& ij_vector_x = m_ij_vector_x;
   HYPRE_ParVector parvector_x = nullptr;
 
-  hypreCheck("IJVectorCreate", HYPRE_IJVectorCreate(mpi_comm, first_row, last_row, &ij_vector_b));
-  hypreCheck("IJVectorSetObjectType", HYPRE_IJVectorSetObjectType(ij_vector_b, HYPRE_PARCSR));
+  // Vectors are created once. Initialize() below allows to update their values.
+  if (!is_constant_matix_cached_solver) {
+    hypreCheck("IJVectorCreate", HYPRE_IJVectorCreate(mpi_comm, first_row, last_row, &ij_vector_b));
+    hypreCheck("IJVectorSetObjectType", HYPRE_IJVectorSetObjectType(ij_vector_b, HYPRE_PARCSR));
+    hypreCheck("IJVectorCreate", HYPRE_IJVectorCreate(mpi_comm, first_row, last_row, &ij_vector_x));
+    hypreCheck("IJVectorSetObjectType", HYPRE_IJVectorSetObjectType(ij_vector_x, HYPRE_PARCSR));
+  }
 #if HYPRE_RELEASE_NUMBER >= 22700
   HYPRE_IJVectorInitialize_v2(ij_vector_b, hypre_memory);
 #else
   HYPRE_IJVectorInitialize(ij_vector_b);
 #endif
 
-  hypreCheck("IJVectorCreate", HYPRE_IJVectorCreate(mpi_comm, first_row, last_row, &ij_vector_x));
-  hypreCheck("IJVectorSetObjectType", HYPRE_IJVectorSetObjectType(ij_vector_x, HYPRE_PARCSR));
 #if HYPRE_RELEASE_NUMBER >= 22700
   HYPRE_IJVectorInitialize_v2(ij_vector_x, hypre_memory);
 #else
@@ -992,9 +1001,7 @@ solve(Runner runner, CSRFormatView matrix_view,
                                        dof_variable.asArray().data()));
   }
 
-  // The matrix, solver and preconditioner are kept: see freeCachedObjects()
-  hypreCheck("IJVectorDestroy", HYPRE_IJVectorDestroy(ij_vector_b));
-  hypreCheck("IJVectorDestroy", HYPRE_IJVectorDestroy(ij_vector_x));
+  // The matrix, vectors, solver and preconditioner are kept: see freeCachedObjects()
 }
 
 /*---------------------------------------------------------------------------*/
