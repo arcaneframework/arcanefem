@@ -345,8 +345,10 @@ solve(Runner runner, CSRFormatView matrix_view,
   const Int32 nb_rank = pm->commSize();
   const Int32 my_rank = pm->commRank();
 
-  // TODO: A ne faire qu'un fois sauf si les DoFs évoluent
-  _computeMatrixNumeration();
+  // Computed only at the first solve: the DoFs don't change afterwards.
+  // Reset the linear system if they do (mesh adaptation, load balancing).
+  if (m_first_own_row < 0)
+    _computeMatrixNumeration();
 
   bool is_use_device = false;
   if (runner.isInitialized()) {
