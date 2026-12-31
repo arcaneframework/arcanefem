@@ -88,8 +88,6 @@ applyDirichletToNodeGroupViaRowColumnElimination(const Int32 dof_index, Real val
     }
   }
 
-  // Ghost DoFs need the info and value set by their owner rank.
-  // Collective call: every rank must call this function, even with an empty group.
   elimination_helper.getEliminationInfo().synchronize();
   elimination_helper.getEliminationValue().synchronize();
 }
