@@ -130,6 +130,13 @@ class HypreSolver
     info() << "[Hypre-Info] Creating HypreDoFLinearSystemImpl()";
   }
 
+  void clearValues()
+  {
+    freeCachedObjects();
+    m_first_own_row = -1;
+    m_nb_own_row = -1;
+  }
+
   //! Destroy the objects kept between two calls to solve()
   void freeCachedObjects()
   {
@@ -355,8 +362,8 @@ solve(Runner runner, CSRFormatView matrix_view,
   //const Int32 nb_rank = pm->commSize();
   const Int32 my_rank = pm->commRank();
 
-  // Computed only at the first solve: the DoFs don't change afterwards.
-  // Reset the linear system if they do (mesh adaptation, load balancing).
+  // Compute numbering at the first solve and after clearValues().
+  // Call clearValues() on all ranks before solving with a changed DoF layout.
   if (m_first_own_row < 0)
     _computeMatrixNumeration();
 
@@ -529,15 +536,8 @@ solve(Runner runner, CSRFormatView matrix_view,
   }
 
   if (is_parallel && !is_constant_matix_cached_solver) {
-    // Fill 'm_parallel_rows_index' with only rows we owns
-    // NOTE: This is only needed if matrix structure has changed.
-    Int32 index = 0;
-    ENUMERATE_ (DoF, idof, dof_family->allItems()) {
-      DoF dof = *idof;
-      if (!dof.isOwn())
-        continue;
-      m_parallel_rows_index[index] = rows_index_span[idof.index()];
-      ++index;
+    ENUMERATE_DOF (idof, dof_family->allItems().own()) {
+      m_parallel_rows_index[idof.index()] = m_dof_matrix_numbering[idof];
     }
   }
 
@@ -1045,7 +1045,7 @@ class HypreDoFLinearSystemImpl
 
   void clearValues() override
   {
-    m_hypre_solver->freeCachedObjects();
+    m_hypre_solver->clearValues();
     CsrDoFLinearSystemImpl::clearValues();
   }
 
@@ -1097,7 +1097,7 @@ class HypreDoKDoFLinearSystemImpl
 
   void clearValues() override
   {
-    m_hypre_solver->freeCachedObjects();
+    m_hypre_solver->clearValues();
     DoKDoFLinearSystemImpl::clearValues();
   }
 
