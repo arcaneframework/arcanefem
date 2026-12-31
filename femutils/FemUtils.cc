@@ -109,7 +109,7 @@ namespace
   {
     ARCANE_CHECK_POINTER(tm);
     using DataType = typename VariableType::DataType;
-    tm->info() << "CheckNodeResultFile filename=" << filename << " epsilon=" << epsilon
+    tm->info() << "[Femutils-Info] CheckNodeResultFile filename=" << filename << " epsilon=" << epsilon
                << " min_value=" << min_value;
     if (filename.empty())
       ARCANE_FATAL("Invalid empty filename");
@@ -134,7 +134,7 @@ namespace
       }
     }
 
-    tm->info() << "NB_Values=" << item_reference_values.size();
+    tm->info() << "[Femutils-Info] NB_Values=" << item_reference_values.size();
 
     // Get Max UID
     Int64 max_uid = 0;
@@ -187,7 +187,7 @@ CaseTable* readFileAsCaseTable(IParallelMng* pm, const String& filename, const I
   if (is_bad)
     ARCANE_FATAL("Can not read file '{0}'");
   String file_as_str(bytes);
-  tm->info() << "FILE=\n" << file_as_str;
+  tm->debug() << "[Femutils-Info] FILE=\n" << file_as_str;
   UniqueArray<Real> file_values;
   is_bad = builtInGetValue(file_values, file_as_str);
   if (is_bad)
@@ -196,9 +196,9 @@ CaseTable* readFileAsCaseTable(IParallelMng* pm, const String& filename, const I
 
   // For each line, the first value is the time step and the 3 following values
   // are the values of the case table. So the total number should be a multiple of 4
-  tm->info() << "NB_VALUE=" << file_values.size();
+  tm->debug() << "[Femutils-Info] NB_VALUE=" << file_values.size();
   Int32 nb_func_value = nb_value / (ndim+1);
-  tm->info() << "NB_FUNC_VALUE=" << nb_func_value;
+  tm->debug() << "[Femutils-Info] NB_FUNC_VALUE=" << nb_func_value;
   if ((nb_func_value * (ndim+1)) != nb_value)
     ARCANE_FATAL("Bad number of values: {0} should be a multiple of {1}", nb_value, ndim+1);
 

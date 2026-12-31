@@ -56,6 +56,9 @@ _createDoubleCoupleNodeGroups(const CaseOptionsFem::CaseOptionDoubleCoupleValue&
 void FemModuleSoildynamics::
 _applyDoubleCouple(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof)
 {
+  info() << "[ArcaneFem-Info] Started module  _applyDoubleCouple()";
+  Real elapsedTime = platform::getRealTime();
+
   // Index of the boundary condition. Needed to associate a CaseTable
   Int32 boundary_condition_index = 0;
 
@@ -144,4 +147,7 @@ _applyDoubleCouple(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivity
       ARCANE_FATAL("Unknown method '{0}' for double-couple boundary condition", bs->method());
     }
   }
+
+  elapsedTime = platform::getRealTime() - elapsedTime;
+  ArcaneFemFunctions::GeneralFunctions::printArcaneFemTime(traceMng(), "double-couple-assembly", elapsedTime);
 }

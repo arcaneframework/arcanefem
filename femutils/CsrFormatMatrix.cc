@@ -19,6 +19,7 @@
 
 #include <arcane/accelerator/core/RunQueue.h>
 #include <arcane/accelerator/NumArrayViews.h>
+#include <arcane/accelerator/Reduce.h>
 #include <arcane/accelerator/RunCommandLoop.h>
 
 #include "CsrFormatMatrix.h"
@@ -100,7 +101,7 @@ void CsrFormat::
 translateToLinearSystem(DoFLinearSystem& linear_system, const RunQueue& queue)
 {
   bool do_set_csr = linear_system.hasSetCSRValues();
-  info() << "TranslateToLinearSystem this=" << this << " is_csr=" << do_set_csr;
+  info() << "[CsrFormat-Info] TranslateToLinearSystem this=" << this << " is_csr=" << do_set_csr;
 
   const Int32 nb_row = nbRow();
   const Int32 matrix_column_size = m_matrix_column.dim1Size();
@@ -131,7 +132,7 @@ translateToLinearSystem(DoFLinearSystem& linear_system, const RunQueue& queue)
 CsrFormatMatrixView CsrFormat::
 view()
 {
-  return CSRFormatView(m_nb_row,  m_matrix_row,                       m_matrix_column, m_matrix_value);
+  return CSRFormatView(m_nb_row, m_matrix_row, m_matrix_column, m_matrix_value);
 }
 
 /*---------------------------------------------------------------------------*/
@@ -162,6 +163,47 @@ checkValid(bool force) const
         ARCCORE_FATAL("Empty row row='{0}'", i);
     }
   }
+}
+
+/*---------------------------------------------------------------------------*/
+/*---------------------------------------------------------------------------*/
+
+void CsrFormat::
+checkValid(const RunQueue& queue, bool force) const
+{
+  if (!queue.isAcceleratorPolicy()) {
+    checkValid(force);
+    return;
+  }
+  if (!arcaneIsCheck() && !force)
+    return;
+
+  const Int32 nb_row = nbRow();
+  const Int32 nb_value = m_matrix_value.extent0();
+  if (m_matrix_row.extent0() != nb_row + 1)
+    ARCCORE_FATAL("Bad size '{0}' for rowIndexes() (expected value = {1})", m_matrix_row.extent0(), nb_row + 1);
+  if (m_matrix_column.extent0() != nb_value)
+    ARCCORE_FATAL("Bad size '{0}' for columns() (expected value = {1})", m_matrix_column.extent0(), nb_value);
+
+  auto command = makeCommand(queue);
+  auto rows = viewIn(command, m_matrix_row);
+  Accelerator::ReducerMin2<Int32> invalid_row(command);
+  Accelerator::ReducerSum2<Int32> last_offset(command);
+  command << RUNCOMMAND_LOOP1(iter, nb_row + 1, invalid_row, last_offset)
+  {
+    auto [row] = iter();
+    if (row == nb_row)
+      last_offset.combine(rows[row]);
+    else if (rows[row + 1] == rows[row])
+      invalid_row.combine(row);
+  };
+
+  const Int32 end = last_offset.reducedValue();
+  if (end != nb_value)
+    ARCCORE_FATAL("Last CSR row offset is {0} (expected value = {1})", end, nb_value);
+  const Int32 empty_row = invalid_row.reducedValue();
+  if (empty_row < nb_row)
+    ARCCORE_FATAL("Empty row row='{0}'", empty_row);
 }
 
 /*---------------------------------------------------------------------------*/

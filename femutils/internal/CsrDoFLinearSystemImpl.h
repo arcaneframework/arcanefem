@@ -73,6 +73,10 @@ class CsrDoFLinearSystemImpl
     info() << "[CsrImpl-Info] Clear values";
     DoFLinearSystemImplBase::clearValues();
     m_csr_view = {};
+    m_has_row_column_elimination = false;
+    _rowColumnEliminationMap().clear();
+    m_row_column_offsets.resize(0);
+    m_row_column_entries.resize(0);
   }
 
   CSRFormatView& getCSRValues() override { return m_csr_view; };
@@ -84,10 +88,21 @@ class CsrDoFLinearSystemImpl
 
   bool hasSetCSRValues() const override { return true; }
 
+ public:
+
+  // Used by the accelerator RHS kernel.
+  struct RowColumnEntry
+  {
+    Int32 column;
+    Real value;
+  };
+
  private:
 
   CSRFormatView m_csr_view;
   bool m_has_row_column_elimination = false;
+  NumArray<Int32, MDDim1> m_row_column_offsets;
+  NumArray<RowColumnEntry, MDDim1> m_row_column_entries;
 
  private:
 

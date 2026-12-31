@@ -26,11 +26,7 @@
 void FemModuleSoildynamics::
 _applyDirichlet(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof)
 {
-
-  // check if Hypre|Petsc solver is used and delegate to GPU for dirichlet assembly
-  auto use_gpu = options()->linearSystem.serviceName() == "HypreLinearSystem"  ||
-    options()->linearSystem.serviceName() == "PetscLinearSystem";
-  if (use_gpu) {
+  if (m_matrix_format == "BSR" || m_matrix_format == "AF-BSR") {
     _assembleDirichletsGpu();
     return;
   }
@@ -42,23 +38,18 @@ _applyDirichlet(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityVie
   if (!bc)
     return;
 
-  const bool apply_to_matrix = t <= dt || m_reassemble_dok_matrix || m_has_row_column_elimination;
   for (BC::IDirichletBoundaryCondition* bs : bc->dirichletBoundaryConditions()) {
-    if (apply_to_matrix || bs->getEnforceDirichletMethod() == "Penalty") {
+    if (t <= dt)
       ArcaneFemFunctions::BoundaryConditions::applyDirichletToLhsAndRhs(bs, node_dof, m_linear_system, rhs_values);
-    }
-    else {
+    else
       ArcaneFemFunctions::BoundaryConditions::applyDirichletToRhs(bs, node_dof, rhs_values);
-    }
   }
 
   for (BC::IDirichletPointCondition* bs : bc->dirichletPointConditions()) {
-    if (apply_to_matrix || bs->getEnforceDirichletMethod() == "Penalty") {
+    if (t <= dt)
       ArcaneFemFunctions::BoundaryConditions::applyPointDirichletToLhsAndRhs(bs, node_dof, m_linear_system, rhs_values);
-    }
-    else {
+    else
       ArcaneFemFunctions::BoundaryConditions::applyPointDirichletToRhs(bs, node_dof, rhs_values);
-    }
   }
 }
 
@@ -85,17 +76,16 @@ void FemModuleSoildynamics::_assembleDirichletsGpu()
 
   auto queue = subDomain()->acceleratorMng()->defaultQueue();
   auto mesh_ptr = mesh();
-  const bool apply_to_matrix = t <= dt || m_reassemble_dok_matrix || m_has_row_column_elimination;
 
   for (BC::IDirichletBoundaryCondition* bs : bc->dirichletBoundaryConditions()) {
-    if (apply_to_matrix)
+    if (t <= dt)
       FemUtils::Gpu::BoundaryConditions::applyDirichletToLhsAndRhs(bs, m_dofs_on_nodes, m_linear_system, mesh_ptr, queue);
     else
       FemUtils::Gpu::BoundaryConditions::applyDirichletToRhs(bs, m_dofs_on_nodes, m_linear_system, mesh_ptr, queue);
   }
 
   for (BC::IDirichletPointCondition* bs : bc->dirichletPointConditions()) {
-    if (apply_to_matrix)
+    if (t <= dt)
       FemUtils::Gpu::BoundaryConditions::applyPointDirichletToLhsAndRhs(bs, m_dofs_on_nodes, m_linear_system, mesh_ptr, queue);
     else
       FemUtils::Gpu::BoundaryConditions::applyPointDirichletToRhs(bs, m_dofs_on_nodes, m_linear_system, mesh_ptr, queue);

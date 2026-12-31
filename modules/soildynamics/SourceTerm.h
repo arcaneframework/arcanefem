@@ -29,19 +29,280 @@
 void FemModuleSoildynamics::
 _applySourceTerm(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof)
 {
-  if (mesh()->dimension() == 2)
-    if (m_is_quad4_mesh)
+  const bool use_gpu = acceleratorMng()->defaultQueue()->isAcceleratorPolicy();
+  if (mesh()->dimension() == 2) {
+    if (m_is_quad4_mesh && use_gpu)
+      _applySourceTermQuad4Gpu(rhs_values, node_dof);
+    else if (m_is_quad4_mesh)
       _applySourceTermQuad4(rhs_values, node_dof);
+    else if (use_gpu)
+      _applySourceTermTria3Gpu(rhs_values, node_dof);
     else
       _applySourceTermTria3(rhs_values, node_dof);
-
-  if (mesh()->dimension() == 3)
-    if (m_is_hexa8_mesh)
+  }
+  else if (mesh()->dimension() == 3) {
+    if (m_is_hexa8_mesh && use_gpu)
+      _applySourceTermHexa8Gpu(rhs_values, node_dof);
+    else if (m_is_hexa8_mesh)
       _applySourceTermHexa8(rhs_values, node_dof);
+    else if (use_gpu)
+      _applySourceTermTetra4Gpu(rhs_values, node_dof);
     else
       _applySourceTermTetra4(rhs_values, node_dof);
+  }
 }
 
+void FemModuleSoildynamics::
+_applySourceTermTria3Gpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof)
+{
+  const RealVector<6> Ux = { 1., 0., 1., 0., 1., 0. };
+  const RealVector<6> Uy = { 0., 1., 0., 1., 0., 1. };
+  const RealVector<6> F = { f[0], f[1], f[0], f[1], f[0], f[1] };
+  const RealMatrix<6, 6> mass = massMatrix(Ux, Ux) + massMatrix(Uy, Uy);
+  const Real displacement_weight = c0 / 12.;
+  const Real velocity_weight = c3 / 12.;
+  const Real acceleration_weight = c4 / 12.;
+
+  auto* queue = acceleratorMng()->defaultQueue();
+  auto cell_node = UnstructuredMeshConnectivityView(mesh()).cellNode();
+  auto command = makeCommand(queue);
+  auto coordinates = ax::viewIn(command, m_node_coord);
+  auto displacement = ax::viewIn(command, m_U);
+  auto velocity = ax::viewIn(command, m_V);
+  auto acceleration = ax::viewIn(command, m_A);
+  auto rhs = ax::viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(CellLocalId, cell_id, allCells())
+  {
+    const Real area = FemUtils::Gpu::MeshOperation::computeAreaTria3(cell_id, cell_node, coordinates);
+
+    const NodeLocalId node0 = cell_node.nodeId(cell_id, 0);
+    const NodeLocalId node1 = cell_node.nodeId(cell_id, 1);
+    const NodeLocalId node2 = cell_node.nodeId(cell_id, 2);
+
+    const RealVector<6> Un = { displacement[node0].x, displacement[node0].y,
+                               displacement[node1].x, displacement[node1].y,
+                               displacement[node2].x, displacement[node2].y };
+
+    const RealVector<6> Vn = { velocity[node0].x, velocity[node0].y,
+                               velocity[node1].x, velocity[node1].y,
+                               velocity[node2].x, velocity[node2].y };
+
+    const RealVector<6> An = { acceleration[node0].x, acceleration[node0].y,
+                               acceleration[node1].x, acceleration[node1].y,
+                               acceleration[node2].x, acceleration[node2].y };
+
+    const RealVector<6> cell_rhs = (F * (1. / 3.) + (Un * mass) * displacement_weight
+                                  + (Vn * mass) * velocity_weight + (An * mass) * acceleration_weight) * area;
+
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 0)], cell_rhs(0));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 1)], cell_rhs(1));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node1, 0)], cell_rhs(2));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node1, 1)], cell_rhs(3));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node2, 0)], cell_rhs(4));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node2, 1)], cell_rhs(5));
+  };
+  queue->barrier();
+}
+
+void FemModuleSoildynamics::
+_applySourceTermTetra4Gpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof)
+{
+  const RealVector<12> Ux = {{ 1., 0., 0., 1., 0., 0., 1., 0., 0., 1., 0., 0. }};
+  const RealVector<12> Uy = {{ 0., 1., 0., 0., 1., 0., 0., 1., 0., 0., 1., 0. }};
+  const RealVector<12> Uz = {{ 0., 0., 1., 0., 0., 1., 0., 0., 1., 0., 0., 1. }};
+  const RealVector<12> F = {{ f[0], f[1], f[2], f[0], f[1], f[2], f[0], f[1], f[2], f[0], f[1], f[2] }};
+  const RealMatrix<12, 12> mass = massMatrix(Ux, Ux) + massMatrix(Uy, Uy) + massMatrix(Uz, Uz);
+  const Real displacement_weight = c0 / 20.;
+  const Real velocity_weight = c3 / 20.;
+  const Real acceleration_weight = c4 / 20.;
+
+  auto* queue = acceleratorMng()->defaultQueue();
+  auto cell_node = UnstructuredMeshConnectivityView(mesh()).cellNode();
+  auto command = makeCommand(queue);
+  auto coordinates = ax::viewIn(command, m_node_coord);
+  auto displacement = ax::viewIn(command, m_U);
+  auto velocity = ax::viewIn(command, m_V);
+  auto acceleration = ax::viewIn(command, m_A);
+  auto rhs = ax::viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(CellLocalId, cell_id, allCells())
+  {
+    const Real volume = FemUtils::Gpu::MeshOperation::computeVolumeTetra4(cell_id, cell_node, coordinates);
+
+    const NodeLocalId node0 = cell_node.nodeId(cell_id, 0);
+    const NodeLocalId node1 = cell_node.nodeId(cell_id, 1);
+    const NodeLocalId node2 = cell_node.nodeId(cell_id, 2);
+    const NodeLocalId node3 = cell_node.nodeId(cell_id, 3);
+
+    const RealVector<12> Un = {{ displacement[node0].x, displacement[node0].y, displacement[node0].z,
+                                displacement[node1].x, displacement[node1].y, displacement[node1].z,
+                                displacement[node2].x, displacement[node2].y, displacement[node2].z,
+                                displacement[node3].x, displacement[node3].y, displacement[node3].z }};
+
+    const RealVector<12> Vn = {{ velocity[node0].x, velocity[node0].y, velocity[node0].z,
+                                velocity[node1].x, velocity[node1].y, velocity[node1].z,
+                                velocity[node2].x, velocity[node2].y, velocity[node2].z,
+                                velocity[node3].x, velocity[node3].y, velocity[node3].z }};
+
+    const RealVector<12> An = {{ acceleration[node0].x, acceleration[node0].y, acceleration[node0].z,
+                                acceleration[node1].x, acceleration[node1].y, acceleration[node1].z,
+                                acceleration[node2].x, acceleration[node2].y, acceleration[node2].z,
+                                acceleration[node3].x, acceleration[node3].y, acceleration[node3].z }};
+
+    const RealVector<12> cell_rhs = (F * (1. / 4.) + (Un * mass) * displacement_weight
+                                   + (Vn * mass) * velocity_weight + (An * mass) * acceleration_weight) * volume;
+
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 0)], cell_rhs(0));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 1)], cell_rhs(1));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 2)], cell_rhs(2));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node1, 0)], cell_rhs(3));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node1, 1)], cell_rhs(4));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node1, 2)], cell_rhs(5));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node2, 0)], cell_rhs(6));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node2, 1)], cell_rhs(7));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node2, 2)], cell_rhs(8));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node3, 0)], cell_rhs(9));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node3, 1)], cell_rhs(10));
+    ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node3, 2)], cell_rhs(11));
+  };
+  queue->barrier();
+}
+
+void FemModuleSoildynamics::
+_applySourceTermQuad4Gpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof)
+{
+  const Real2 body_force(f.x, f.y);
+  const Real c0_copy = c0;
+  const Real c3_copy = c3;
+  const Real c4_copy = c4;
+
+  auto* queue = acceleratorMng()->defaultQueue();
+  auto cell_node = UnstructuredMeshConnectivityView(mesh()).cellNode();
+  const NodeInfoListView node_infos(mesh()->nodeFamily());
+  auto command = makeCommand(queue);
+  auto coordinates = ax::viewIn(command, m_node_coord);
+  auto displacement = ax::viewIn(command, m_U);
+  auto velocity = ax::viewIn(command, m_V);
+  auto acceleration = ax::viewIn(command, m_A);
+  auto rhs = ax::viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(CellLocalId, cell_id, allCells())
+  {
+    constexpr Real gp[2] = { -M_SQRT1_3, M_SQRT1_3 };
+    Real rhs_x_contributions[4] = {};
+    Real rhs_y_contributions[4] = {};
+
+    for (Real xi : gp) {
+      for (Real eta : gp) {
+        const auto N = FemUtils::ShapeFunctions::computeShapeFunctionsQuad4(xi, eta);
+        const Real det_j = FemUtils::Gpu::FeOperation2D::computeGradientsAndJacobianQuad4Gpu(cell_id, cell_node, coordinates, xi, eta).det_j;
+
+        // Interpolate the Newmark fields at the Gauss point.
+        Real2 u_gp = {};
+        Real2 v_gp = {};
+        Real2 a_gp = {};
+        for (Int32 a = 0; a < 4; ++a) {
+          const NodeLocalId node = cell_node.nodeId(cell_id, a);
+          u_gp.x += N[a] * displacement[node].x;
+          u_gp.y += N[a] * displacement[node].y;
+          v_gp.x += N[a] * velocity[node].x;
+          v_gp.y += N[a] * velocity[node].y;
+          a_gp.x += N[a] * acceleration[node].x;
+          a_gp.y += N[a] * acceleration[node].y;
+        }
+
+        const Real source_x = body_force.x + c0_copy * u_gp.x + c3_copy * v_gp.x + c4_copy * a_gp.x;
+        const Real source_y = body_force.y + c0_copy * u_gp.y + c3_copy * v_gp.y + c4_copy * a_gp.y;
+        for (Int32 a = 0; a < 4; ++a) {
+          rhs_x_contributions[a] += source_x * N[a] * det_j;
+          rhs_y_contributions[a] += source_y * N[a] * det_j;
+        }
+      }
+    }
+
+    for (Int32 a = 0; a < 4; ++a) {
+      const NodeLocalId node = cell_node.nodeId(cell_id, a);
+      if (node_infos.isOwn(node)) {
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node, 0)], rhs_x_contributions[a]);
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node, 1)], rhs_y_contributions[a]);
+      }
+    }
+  };
+  queue->barrier();
+}
+
+void FemModuleSoildynamics::
+_applySourceTermHexa8Gpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof)
+{
+  const Real3 body_force(f.x, f.y, f.z);
+  const Real c0_copy = c0;
+  const Real c3_copy = c3;
+  const Real c4_copy = c4;
+
+  auto* queue = acceleratorMng()->defaultQueue();
+  auto cell_node = UnstructuredMeshConnectivityView(mesh()).cellNode();
+  const NodeInfoListView node_infos(mesh()->nodeFamily());
+  auto command = makeCommand(queue);
+  auto coordinates = ax::viewIn(command, m_node_coord);
+  auto displacement = ax::viewIn(command, m_U);
+  auto velocity = ax::viewIn(command, m_V);
+  auto acceleration = ax::viewIn(command, m_A);
+  auto rhs = ax::viewInOut(command, rhs_values);
+
+  command << RUNCOMMAND_ENUMERATE(CellLocalId, cell_id, allCells())
+  {
+    constexpr Real gp[2] = { -M_SQRT1_3, M_SQRT1_3 };
+    Real rhs_x_contributions[8] = {};
+    Real rhs_y_contributions[8] = {};
+    Real rhs_z_contributions[8] = {};
+
+    for (Real xi : gp) {
+      for (Real eta : gp) {
+        for (Real zeta : gp) {
+          const auto N = FemUtils::ShapeFunctions::computeShapeFunctionsHexa8(xi, eta, zeta);
+          const Real det_j = FemUtils::Gpu::FeOperation3D::computeGradientsAndJacobianHexa8Gpu(cell_id, cell_node, coordinates, xi, eta, zeta).det_j;
+
+          // Interpolate the Newmark fields at the Gauss point.
+          Real3 u_gp = {};
+          Real3 v_gp = {};
+          Real3 a_gp = {};
+          for (Int32 a = 0; a < 8; ++a) {
+            const NodeLocalId node = cell_node.nodeId(cell_id, a);
+            u_gp.x += N[a] * displacement[node].x;
+            u_gp.y += N[a] * displacement[node].y;
+            u_gp.z += N[a] * displacement[node].z;
+            v_gp.x += N[a] * velocity[node].x;
+            v_gp.y += N[a] * velocity[node].y;
+            v_gp.z += N[a] * velocity[node].z;
+            a_gp.x += N[a] * acceleration[node].x;
+            a_gp.y += N[a] * acceleration[node].y;
+            a_gp.z += N[a] * acceleration[node].z;
+          }
+
+          const Real source_x = body_force.x + c0_copy * u_gp.x + c3_copy * v_gp.x + c4_copy * a_gp.x;
+          const Real source_y = body_force.y + c0_copy * u_gp.y + c3_copy * v_gp.y + c4_copy * a_gp.y;
+          const Real source_z = body_force.z + c0_copy * u_gp.z + c3_copy * v_gp.z + c4_copy * a_gp.z;
+          for (Int32 a = 0; a < 8; ++a) {
+            rhs_x_contributions[a] += source_x * N[a] * det_j;
+            rhs_y_contributions[a] += source_y * N[a] * det_j;
+            rhs_z_contributions[a] += source_z * N[a] * det_j;
+          }
+        }
+      }
+    }
+
+    for (Int32 a = 0; a < 8; ++a) {
+      const NodeLocalId node = cell_node.nodeId(cell_id, a);
+      if (node_infos.isOwn(node)) {
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node, 0)], rhs_x_contributions[a]);
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node, 1)], rhs_y_contributions[a]);
+        ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node, 2)], rhs_z_contributions[a]);
+      }
+    }
+  };
+  queue->barrier();
+}
 
 void FemModuleSoildynamics::
 _applySourceTermTria3(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityView& node_dof)

@@ -87,6 +87,9 @@ applyDirichletToNodeGroupViaRowColumnElimination(const Int32 dof_index, Real val
       elimination_helper.addElimination(node_dof.dofId(*inode, dof_index), value);
     }
   }
+
+  elimination_helper.getEliminationInfo().synchronize();
+  elimination_helper.getEliminationValue().synchronize();
 }
 
   /*---------------------------------------------------------------------------*/

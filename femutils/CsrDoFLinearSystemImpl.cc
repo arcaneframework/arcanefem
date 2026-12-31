@@ -19,6 +19,7 @@
 #include <arcane/accelerator/core/RunQueue.h>
 #include <arcane/accelerator/core/Runner.h>
 
+#include <arcane/accelerator/NumArrayViews.h>
 #include <arcane/accelerator/VariableViews.h>
 #include <arcane/accelerator/RunCommandLoop.h>
 
@@ -166,6 +167,9 @@ _applyRowOrRowColumnEliminationOnRHS()
   auto in_elimination_value = Accelerator::viewIn(command, getEliminationValue());
 
   auto in_out_rhs_variable = Accelerator::viewInOut(command, rhsVariable());
+  auto row_column_offsets = Accelerator::viewIn(command, m_row_column_offsets);
+  auto row_column_entries = Accelerator::viewIn(command, m_row_column_entries);
+  const bool has_correction = m_row_column_entries.extent0() != 0;
   command << RUNCOMMAND_LOOP1(iter, nb_dof)
   {
     auto [row_index] = iter();
@@ -176,6 +180,21 @@ _applyRowOrRowColumnEliminationOnRHS()
       auto elimination_value = in_elimination_value[dof_row];
       in_out_rhs_variable[dof_row] = elimination_value;
     }
+    else if (has_correction && row_elimination_info == ELIMINATE_NONE) {
+      const Int32 begin = row_column_offsets[row_index];
+      const Int32 end = row_column_offsets[row_index + 1];
+      if (begin == end)
+        return;
+
+      Real rhs = in_out_rhs_variable[dof_row];
+      for (Int32 i = begin; i < end; ++i) {
+        const RowColumnEntry entry = row_column_entries[i];
+        const DoFLocalId column(entry.column);
+        if (in_elimination_info[column] == ELIMINATE_ROW_COLUMN)
+          rhs -= entry.value * in_elimination_value[column];
+      }
+      in_out_rhs_variable[dof_row] = rhs;
+    }
   };
 }
 
@@ -185,16 +204,13 @@ _applyRowOrRowColumnEliminationOnRHS()
 void CsrDoFLinearSystemImpl::
 _fillRowColumnEliminationInfos()
 {
-  // TODO: add a way to detect if user has added row/column elimination
-  // to avoid doing this loop if this is not needed (because at the moment it
-  // is only on CPU because OrderedRowColumnMap need to be ordered and so is
-  // not available on GPU)
   OrderedRowColumnMap& rc_elimination_map = _rowColumnEliminationMap();
   rc_elimination_map.clear();
+  m_row_column_offsets.resize(0);
+  m_row_column_entries.resize(0);
   DoFInfoListView item_list_view(dofFamily());
 
   auto& dof_elimination_info = getEliminationInfo();
-  auto& dof_elimination_value = getEliminationValue();
   auto csr_view = m_csr_view;
   const Int32 nb_dof = dofFamily()->nbItem();
 
@@ -225,6 +241,26 @@ _fillRowColumnEliminationInfos()
       }
     }
   }
+
+  if (!runner().isInitialized() || !Accelerator::isAcceleratorPolicy(runner().executionPolicy()))
+    return;
+
+  // Keep the original coefficients in column order for each owned RHS row.
+  m_row_column_offsets.resize(nb_dof + 1);
+  m_row_column_offsets.fill(0);
+  m_row_column_entries.resize(rc_elimination_map.size());
+  Int32 nb_entries = 0;
+  for (const auto& [entry, value] : rc_elimination_map) {
+    if (entry.row_id == entry.column_id || !item_list_view.isOwn(DoFLocalId(entry.row_id)))
+      continue;
+
+    ++m_row_column_offsets(entry.row_id + 1);
+    m_row_column_entries(nb_entries++) = { entry.column_id, value };
+  }
+  for (Int32 row = 0; row < nb_dof; ++row)
+    m_row_column_offsets(row + 1) += m_row_column_offsets(row);
+  m_row_column_entries.resize(nb_entries);
+  rc_elimination_map.clear();
 }
 
 /*---------------------------------------------------------------------------*/
@@ -246,7 +282,8 @@ void CsrDoFLinearSystemImpl::
 applyRHSTransformation()
 {
   // RHS transformation
-  _applyRowColumnEliminationToRHS(false);
+  if (_rowColumnEliminationMap().size() != 0)
+    _applyRowColumnEliminationToRHS(false);
   _applyRowOrRowColumnEliminationOnRHS();
 }
 
