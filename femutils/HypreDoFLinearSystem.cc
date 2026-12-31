@@ -194,7 +194,8 @@ class HypreSolver
   void solve(Runner runner, CSRFormatView matrix_view,
              VariableDoFReal& solution_variable, VariableDoFReal& rhs_variable,
              bool has_near_null_space, MDSpan<const Real, MDDim2> near_null_space_values,
-             Int32 near_null_space_block_size, bool is_matrix_constant);
+             Int32 near_null_space_block_size, bool is_matrix_values_constant,
+             bool is_matrix_sparsity_constant);
 
   void setSolverCommandLineArguments(const CommandLineArguments& args)
   {
@@ -326,9 +327,13 @@ void HypreSolver::
 solve(Runner runner, CSRFormatView matrix_view,
       VariableDoFReal& solution_variable, VariableDoFReal& rhs_variable,
       bool has_near_null_space, MDSpan<const Real, MDDim2> near_null_space_values,
-      Int32 near_null_space_block_size, bool is_matrix_constant)
+      Int32 near_null_space_block_size, bool is_matrix_values_constant,
+      bool is_matrix_sparsity_constant)
 {
   const bool do_debug_print = false;
+
+  if (is_matrix_values_constant && !is_matrix_sparsity_constant)
+    ARCANE_THROW(NotSupportedException, "Cannot have constant matrix values and variable matrix sparsity.");
 
   if (has_near_null_space && m_preconditioner != preconditioner::AMG)
     ARCANE_THROW(NotSupportedException, "Hypre near-null-space vectors require the BoomerAMG preconditioner");
@@ -416,7 +421,7 @@ solve(Runner runner, CSRFormatView matrix_view,
   // setup IJ matrix A //
 
   // Reuse the matrix, solver and preconditioner if the matrix is constant
-  const bool is_constant_matix_cached_solver = is_matrix_constant && m_cached_solver;
+  const bool is_constant_matix_cached_solver = is_matrix_values_constant && m_cached_solver;
   if (!is_constant_matix_cached_solver)
     freeCachedObjects();
 
@@ -1035,7 +1040,8 @@ class HypreDoFLinearSystemImpl
   void solve() override
   {
     m_hypre_solver->solve(runner(), this->getCSRValues(), solutionVariable(), rhsVariable(),
-                          hasNearNullSpace(), nearNullSpaceValues(), nearNullSpaceBlockSize(), isMatrixValuesConstant());
+                          hasNearNullSpace(), nearNullSpaceValues(), nearNullSpaceBlockSize(),
+                          isMatrixValuesConstant(), isMatrixSparsityConstant());
   }
 
   void clearValues() override
@@ -1086,7 +1092,8 @@ class HypreDoKDoFLinearSystemImpl
     convertToCSRMatrix();
     CsrFormatMatrixView csr_view = getCsrFormatMatrixView();
     m_hypre_solver->solve(runner(), csr_view, solutionVariable(), rhsVariable(),
-                          hasNearNullSpace(), nearNullSpaceValues(), nearNullSpaceBlockSize(), isMatrixValuesConstant());
+                          hasNearNullSpace(), nearNullSpaceValues(), nearNullSpaceBlockSize(),
+                          isMatrixValuesConstant(), isMatrixSparsityConstant());
   }
 
   void clearValues() override
