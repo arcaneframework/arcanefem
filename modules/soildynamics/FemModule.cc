@@ -267,11 +267,8 @@ _updateVariables()
     m_dU[node] = u_disp;
   }
 
-  // Synchronize the variables
+  // Synchronize only the primary variable
   m_dU.synchronize();
-  m_U.synchronize();
-  m_V.synchronize();
-  m_A.synchronize();
 
   // Second loop: Update acceleration, velocity and displacement
   ENUMERATE_ (Node, inode, allNodes()) {
@@ -326,10 +323,8 @@ _updateVariablesGpu()
   }
   queue->barrier();
 
+  // Synchronize only the primary variable
   m_dU.synchronize();
-  m_U.synchronize();
-  m_V.synchronize();
-  m_A.synchronize();
 
   const Real time_step = dt;
   const Real gamma_copy = gamma;

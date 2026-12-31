@@ -287,7 +287,7 @@ _applyParaxialGpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityV
                                    acceleration[node1].x, acceleration[node1].y };
 
         const auto matrix = computeParaxialElementMatrixEdge2Gpu(face, face_node, coordinates, face_info, primary_speed, secondary_speed);
-        const RealVector<4> face_rhs = length * (c7_copy * Un * matrix - c8_copy * Vn * matrix + c9_copy * An * matrix);
+        const RealVector<4> face_rhs = length * ((c7_copy * Un - c8_copy * Vn + c9_copy * An) * matrix);
 
         ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 0)], face_rhs(0));
         ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 1)], face_rhs(1));
@@ -327,7 +327,7 @@ _applyParaxialGpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityV
                                      acceleration[node3].x, acceleration[node3].y, acceleration[node3].z }};
 
         const auto matrix = computeParaxialElementMatrixQuad4Gpu(face, face_node, coordinates, primary_speed, secondary_speed);
-        const RealVector<12> face_rhs = area * (c7_copy * Un * matrix - c8_copy * Vn * matrix + c9_copy * An * matrix);
+        const RealVector<12> face_rhs = area * ((c7_copy * Un - c8_copy * Vn + c9_copy * An) * matrix);
 
         ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 0)], face_rhs(0));
         ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 1)], face_rhs(1));
@@ -371,7 +371,7 @@ _applyParaxialGpu(VariableDoFReal& rhs_values, const IndexedNodeDoFConnectivityV
                                     acceleration[node2].x, acceleration[node2].y, acceleration[node2].z }};
 
         const auto matrix = computeParaxialElementMatrixTria3Gpu(face, face_node, coordinates, face_info, primary_speed, secondary_speed);
-        const RealVector<9> face_rhs = area * (c7_copy * Un * matrix - c8_copy * Vn * matrix + c9_copy * An * matrix);
+        const RealVector<9> face_rhs = area * ((c7_copy * Un - c8_copy * Vn + c9_copy * An) * matrix);
 
         ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 0)], face_rhs(0));
         ax::doAtomic<ax::eAtomicOperation::Add>(rhs[node_dof.dofId(node0, 1)], face_rhs(1));
