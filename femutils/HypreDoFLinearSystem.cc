@@ -298,7 +298,6 @@ _computeMatrixNumeration()
 
   // TODO: Faire avec API accelerateur
   ENUMERATE_DOF (idof, own_dofs) {
-    DoF dof = *idof;
     m_dof_matrix_numbering[idof] = own_first_index + idof.index();
     //info() << "Numbering dof_uid=" << dof.uniqueId() << " M=" << m_dof_matrix_numbering[idof];
   }
@@ -353,7 +352,7 @@ solve(Runner runner, CSRFormatView matrix_view,
     mpi_comm = static_cast<MPI_Comm>(arcane_comm);
 
   bool is_parallel = pm->isParallel();
-  const Int32 nb_rank = pm->commSize();
+  //const Int32 nb_rank = pm->commSize();
   const Int32 my_rank = pm->commRank();
 
   // Computed only at the first solve: the DoFs don't change afterwards.
