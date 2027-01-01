@@ -60,7 +60,6 @@ enum class preconditioner
 } // namespace Arcane::FemUtils
 
 #include "HypreDoFLinearSystemFactory_axl.h"
-#include "ArcaneFemFunctionsGpu.h"
 
 #include <HYPRE.h>
 #include <HYPRE_parcsr_ls.h>
@@ -1140,20 +1139,20 @@ class HypreDoFLinearSystemFactoryService
   IDoFLinearSystemImpl*
   createInstance(ISubDomain* sd, IItemFamily* dof_family, const String& solver_name) override
   {
-    return _createInstance(sd, dof_family, solver_name, eLinearSystemMatrixFormat::Csr);
+    return _createInstance(dof_family, solver_name, eLinearSystemMatrixFormat::Csr);
   }
 
   IDoFLinearSystemImpl*
   createInstance(ISubDomain* sd, IItemFamily* dof_family, const String& solver_name,
                  eLinearSystemMatrixFormat matrix_format) override
   {
-    return _createInstance(sd, dof_family, solver_name, matrix_format);
+    return _createInstance(dof_family, solver_name, matrix_format);
   }
 
  private:
 
   IDoFLinearSystemImpl*
-  _createInstance(ISubDomain* sd, IItemFamily* dof_family,
+  _createInstance(IItemFamily* dof_family,
                   const String& solver_name, eLinearSystemMatrixFormat matrix_format)
   {
     HypreSolver* x = nullptr;
