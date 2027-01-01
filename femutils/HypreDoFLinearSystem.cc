@@ -20,6 +20,7 @@
 #include <arcane/utils/MemoryUtils.h>
 #include <arcane/utils/MemoryView.h>
 #include <arcane/utils/ITraceMng.h>
+#include <arcane/utils/Math.h>
 #include <arcane/utils/NumArray.h>
 
 #include <arcane/core/ServiceFactory.h>
@@ -33,7 +34,6 @@
 
 #include <arcane/accelerator/VariableViews.h>
 #include <arcane/accelerator/NumArrayViews.h>
-//#include <arcane/accelerator/core/Runner.h>
 #include <arcane/accelerator/core/Memory.h>
 #include <arcane/accelerator/core/DeviceMemoryInfo.h>
 
@@ -241,7 +241,7 @@ class HypreSolver
   Int32 m_amg_interp_type = 6;
   Int32 m_amg_smoother = 6;
   Int32 m_amg_agg_levels = 0;
-  Int32 m_amg_block_size = 1;
+  Int32 m_amg_block_size = 0;
   Int32 m_krylov_dim = 2;
 
   Real m_amg_threshold = 0.25;
@@ -800,12 +800,18 @@ solve(Runner runner, CSRFormatView matrix_view,
       HYPRE_BoomerAMGSetKeepTranspose(precond, 1); // for GPU the local interp. trnsp saved//
       HYPRE_BoomerAMGSetRAP2(precond, 0); // RAP in two multiplications //
 
-      hypreCheck("HYPRE_BoomerAMGSetNumFunctions",
-                 HYPRE_BoomerAMGSetNumFunctions(precond, m_amg_block_size));
+      {
+        // The near-null-space block size describes the DoF layout of the module
+        if (has_near_null_space && m_amg_block_size > 0 && m_amg_block_size != near_null_space_block_size)
+          ARCANE_FATAL("amg-block-size={0} conflicts with the near-null-space block size {1}",
+                       m_amg_block_size, near_null_space_block_size);
+        const Int32 num_functions = has_near_null_space ? near_null_space_block_size
+                                                        : math::max(m_amg_block_size, 1);
+        hypreCheck("HYPRE_BoomerAMGSetNumFunctions",
+                   HYPRE_BoomerAMGSetNumFunctions(precond, num_functions));
+      }
 
       if (has_near_null_space) {
-        hypreCheck("HYPRE_BoomerAMGSetNumFunctions",
-                   HYPRE_BoomerAMGSetNumFunctions(precond, near_null_space_block_size));
         hypreCheck("HYPRE_BoomerAMGSetNodal",
                    HYPRE_BoomerAMGSetNodal(precond, 1));
         hypreCheck("HYPRE_BoomerAMGSetInterpVectors",
