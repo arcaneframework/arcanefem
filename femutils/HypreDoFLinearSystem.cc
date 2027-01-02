@@ -13,6 +13,7 @@
 
 #include "DoFLinearSystem.h"
 
+#include <arcane/accelerator/RunCommandEnumerate.h>
 #include <arcane/accelerator/RunCommandLoop.h>
 #include <arcane/utils/FatalErrorException.h>
 #include <arcane/utils/PlatformUtils.h>
@@ -223,6 +224,8 @@ class HypreSolver
   void setSolver(solver v) { m_solver = v; }
   void setPreconditioner(preconditioner v) { m_preconditioner = v; }
 
+  void _computeMatrixNumeration(const RunQueue& queue);
+
  private:
 
   IItemFamily* m_dof_family = nullptr;
@@ -261,9 +264,6 @@ class HypreSolver
   UniqueArray<HYPRE_IJVector> m_ij_near_null_vectors;
   UniqueArray<HYPRE_ParVector> m_par_near_null_vectors;
 
- private:
-
-  void _computeMatrixNumeration();
 };
 
 /*---------------------------------------------------------------------------*/
@@ -274,13 +274,10 @@ class HypreSolver
  * Each rank owns consecutive rows of the matrix in increasing order.
  */
 void HypreSolver::
-_computeMatrixNumeration()
+_computeMatrixNumeration(const RunQueue& queue)
 {
   IItemFamily* dof_family = m_dof_family;
   IParallelMng* pm = dof_family->parallelMng();
-  const bool is_parallel = pm->isParallel();
-  const Int32 nb_rank = pm->commSize();
-  const Int32 my_rank = pm->commRank();
 
   DoFGroup all_dofs = dof_family->allItems();
   DoFGroup own_dofs = all_dofs.own();
@@ -288,13 +285,10 @@ _computeMatrixNumeration()
 
   Int32 own_first_index = 0;
 
-  if (is_parallel) {
-    // TODO: utiliser un Scan lorsque ce sera disponible dans Arcane
-    UniqueArray<Int32> parallel_rows_index(nb_rank, 0);
-    pm->allGather(ConstArrayView<Int32>(1, &nb_own_row), parallel_rows_index);
-    //info() << "ALL_NB_ROW = " << parallel_rows_index;
-    for (Int32 i = 0; i < my_rank; ++i)
-      own_first_index += parallel_rows_index[i];
+  if (pm->isParallel()) {
+    Int64 inclusive_row_count = nb_own_row;
+    pm->scan(Parallel::ReduceSum, ArrayView<Int64>(1, &inclusive_row_count));
+    own_first_index = static_cast<Int32>(inclusive_row_count - nb_own_row);
   }
 
   debug() << "[Hypre-Info] OwnFirstIndex=" << own_first_index << " NbOwnRow=" << nb_own_row;
@@ -302,10 +296,13 @@ _computeMatrixNumeration()
   m_first_own_row = own_first_index;
   m_nb_own_row = nb_own_row;
 
-  // TODO: Faire avec API accelerateur
-  ENUMERATE_DOF (idof, own_dofs) {
-    m_dof_matrix_numbering[idof] = own_first_index + idof.index();
-    //info() << "Numbering dof_uid=" << dof.uniqueId() << " M=" << m_dof_matrix_numbering[idof];
+  {
+    auto command = makeCommand(queue);
+    auto numbering = Accelerator::viewOut(command, m_dof_matrix_numbering);
+    command << RUNCOMMAND_ENUMERATE(IteratorWithIndex<DoFLocalId>, dof, own_dofs)
+    {
+      numbering[dof.value()] = own_first_index + dof.index();
+    };
   }
   debug() << "[Hypre-Info] nb_own_row=" << nb_own_row << " nb_item=" << dof_family->nbItem();
   m_dof_matrix_numbering.synchronize();
@@ -361,10 +358,12 @@ solve(Runner runner, CSRFormatView matrix_view,
   //const Int32 nb_rank = pm->commSize();
   const Int32 my_rank = pm->commRank();
 
+  RunQueue q = makeQueue(runner);
+
   // Compute numbering at the first solve and after clearValues().
   // Call clearValues() on all ranks before solving with a changed DoF layout.
   if (m_first_own_row < 0)
-    _computeMatrixNumeration();
+    _computeMatrixNumeration(q);
 
   bool is_use_device = false;
   if (runner.isInitialized()) {
@@ -535,9 +534,13 @@ solve(Runner runner, CSRFormatView matrix_view,
   }
 
   if (is_parallel && !is_constant_matix_cached_solver) {
-    ENUMERATE_DOF (idof, dof_family->allItems().own()) {
-      m_parallel_rows_index[idof.index()] = m_dof_matrix_numbering[idof];
-    }
+    auto command = makeCommand(q);
+    auto numbering = Accelerator::viewIn(command, m_dof_matrix_numbering);
+    auto row_indices = Accelerator::viewOut(command, m_parallel_rows_index);
+    command << RUNCOMMAND_ENUMERATE(IteratorWithIndex<DoFLocalId>, dof, dof_family->allItems().own())
+    {
+      row_indices[dof.index()] = numbering[dof.value()];
+    };
   }
 
   // Prefetch the memory to the Device to make sure we are using
@@ -551,8 +554,6 @@ solve(Runner runner, CSRFormatView matrix_view,
   const Int32* rows_index_data = rows_index_span.data();
   const Int32* columns_index_data = columns_index_span.data();
   const Real* matrix_values_data = matrix_values.data();
-
-  RunQueue q = makeQueue(runner);
 
   VariableDoFReal& dof_variable = solution_variable;
 
@@ -1000,9 +1001,13 @@ solve(Runner runner, CSRFormatView matrix_view,
                HYPRE_IJVectorGetValues(ij_vector_x, nb_wanted_row,
                                        m_parallel_rows_index.to1DSpan().data(),
                                        m_result_work_values.to1DSpan().data()));
-    ENUMERATE_ (DoF, idof, dof_family->allItems().own()) {
-      dof_variable[idof] = m_result_work_values[idof.index()];
-    }
+    auto command = makeCommand(q);
+    auto result_values = Accelerator::viewIn(command, m_result_work_values);
+    auto solution = Accelerator::viewOut(command, dof_variable);
+    command << RUNCOMMAND_ENUMERATE(IteratorWithIndex<DoFLocalId>, dof, dof_family->allItems().own())
+    {
+      solution[dof.value()] = result_values[dof.index()];
+    };
   }
   else {
     hypreCheck("HYPRE_IJVectorGetValues",
