@@ -13,6 +13,7 @@
 
 #include "DoFLinearSystem.h"
 
+#include <arcane/accelerator/RunCommandEnumerate.h>
 #include <arcane/accelerator/RunCommandLoop.h>
 #include <arcane/utils/FatalErrorException.h>
 #include <arcane/utils/PlatformUtils.h>
@@ -20,6 +21,7 @@
 #include <arcane/utils/MemoryUtils.h>
 #include <arcane/utils/MemoryView.h>
 #include <arcane/utils/ITraceMng.h>
+#include <arcane/utils/Math.h>
 #include <arcane/utils/NumArray.h>
 
 #include <arcane/core/ServiceFactory.h>
@@ -33,7 +35,6 @@
 
 #include <arcane/accelerator/VariableViews.h>
 #include <arcane/accelerator/NumArrayViews.h>
-//#include <arcane/accelerator/core/Runner.h>
 #include <arcane/accelerator/core/Memory.h>
 #include <arcane/accelerator/core/DeviceMemoryInfo.h>
 
@@ -60,7 +61,6 @@ enum class preconditioner
 } // namespace Arcane::FemUtils
 
 #include "HypreDoFLinearSystemFactory_axl.h"
-#include "ArcaneFemFunctionsGpu.h"
 
 #include <HYPRE.h>
 #include <HYPRE_parcsr_ls.h>
@@ -130,8 +130,57 @@ class HypreSolver
     info() << "[Hypre-Info] Creating HypreDoFLinearSystemImpl()";
   }
 
+  void clearValues()
+  {
+    freeCachedObjects();
+    m_first_own_row = -1;
+    m_nb_own_row = -1;
+  }
+
+  //! Destroy the objects kept between two calls to solve()
+  void freeCachedObjects()
+  {
+    if (!m_cached_solver)
+      return;
+
+    switch (m_solver) {
+    case solver::CG:
+      HYPRE_ParCSRPCGDestroy(m_cached_solver);
+      break;
+    case solver::GMRES:
+      HYPRE_ParCSRGMRESDestroy(m_cached_solver);
+      break;
+    case solver::FGMRES:
+      HYPRE_ParCSRFlexGMRESDestroy(m_cached_solver);
+      break;
+    case solver::BICGSTAB:
+      HYPRE_ParCSRBiCGSTABDestroy(m_cached_solver);
+      break;
+    }
+    if (m_preconditioner == preconditioner::AMG)
+      HYPRE_BoomerAMGDestroy(m_cached_precond);
+    else if (m_preconditioner == preconditioner::BJACOBI)
+      HYPRE_ILUDestroy(m_cached_precond);
+
+    for (HYPRE_IJVector vector : m_ij_near_null_vectors)
+      HYPRE_IJVectorDestroy(vector);
+    m_ij_near_null_vectors.clear();
+    m_par_near_null_vectors.clear();
+    HYPRE_IJMatrixDestroy(m_ij_A);
+    HYPRE_IJVectorDestroy(m_ij_vector_b);
+    HYPRE_IJVectorDestroy(m_ij_vector_x);
+    m_ij_vector_b = nullptr;
+    m_ij_vector_x = nullptr;
+
+    m_ij_A = nullptr;
+    m_parcsr_A = nullptr;
+    m_cached_solver = nullptr;
+    m_cached_precond = nullptr;
+  }
+
   ~HypreSolver()
   {
+    freeCachedObjects(); // must be done before HYPRE_Finalize
     info() << "[Hypre-Info] Calling HYPRE_Finalize";
 #if HYPRE_RELEASE_NUMBER >= 21500
     HYPRE_Finalize(); // must be the last HYPRE function call //
@@ -152,7 +201,8 @@ class HypreSolver
   void solve(Runner runner, CSRFormatView matrix_view,
              VariableDoFReal& solution_variable, VariableDoFReal& rhs_variable,
              bool has_near_null_space, MDSpan<const Real, MDDim2> near_null_space_values,
-             Int32 near_null_space_block_size);
+             Int32 near_null_space_block_size, bool is_matrix_values_constant,
+             bool is_matrix_sparsity_constant);
 
   void setSolverCommandLineArguments(const CommandLineArguments& args)
   {
@@ -165,6 +215,7 @@ class HypreSolver
   void setAmgSmoother(Int32 v) { m_amg_smoother = v; }
   void setKrylovDim(Int32 v) { m_krylov_dim = v; }
   void setAmgAggLevels(Int32 v) { m_amg_agg_levels = v; }
+  void setAmgBlockSize(Int32 v) { m_amg_block_size = v; }
 
   void setRelTolerance(Real v) { m_rtol = v; }
   void setAbsTolerance(Real v) { m_atol = v; }
@@ -172,6 +223,8 @@ class HypreSolver
 
   void setSolver(solver v) { m_solver = v; }
   void setPreconditioner(preconditioner v) { m_preconditioner = v; }
+
+  void _computeMatrixNumeration(const RunQueue& queue);
 
  private:
 
@@ -191,6 +244,7 @@ class HypreSolver
   Int32 m_amg_interp_type = 6;
   Int32 m_amg_smoother = 6;
   Int32 m_amg_agg_levels = 0;
+  Int32 m_amg_block_size = 0;
   Int32 m_krylov_dim = 2;
 
   Real m_amg_threshold = 0.25;
@@ -200,9 +254,16 @@ class HypreSolver
   solver m_solver = solver::CG;
   preconditioner m_preconditioner = preconditioner::AMG;
 
- private:
+  //! Objects kept between calls when the matrix is constant
+  HYPRE_IJMatrix m_ij_A = nullptr;
+  HYPRE_ParCSRMatrix m_parcsr_A = nullptr;
+  HYPRE_IJVector m_ij_vector_b = nullptr;
+  HYPRE_IJVector m_ij_vector_x = nullptr;
+  HYPRE_Solver m_cached_solver = nullptr;
+  HYPRE_Solver m_cached_precond = nullptr;
+  UniqueArray<HYPRE_IJVector> m_ij_near_null_vectors;
+  UniqueArray<HYPRE_ParVector> m_par_near_null_vectors;
 
-  void _computeMatrixNumeration();
 };
 
 /*---------------------------------------------------------------------------*/
@@ -213,13 +274,10 @@ class HypreSolver
  * Each rank owns consecutive rows of the matrix in increasing order.
  */
 void HypreSolver::
-_computeMatrixNumeration()
+_computeMatrixNumeration(const RunQueue& queue)
 {
   IItemFamily* dof_family = m_dof_family;
   IParallelMng* pm = dof_family->parallelMng();
-  const bool is_parallel = pm->isParallel();
-  const Int32 nb_rank = pm->commSize();
-  const Int32 my_rank = pm->commRank();
 
   DoFGroup all_dofs = dof_family->allItems();
   DoFGroup own_dofs = all_dofs.own();
@@ -227,13 +285,10 @@ _computeMatrixNumeration()
 
   Int32 own_first_index = 0;
 
-  if (is_parallel) {
-    // TODO: utiliser un Scan lorsque ce sera disponible dans Arcane
-    UniqueArray<Int32> parallel_rows_index(nb_rank, 0);
-    pm->allGather(ConstArrayView<Int32>(1, &nb_own_row), parallel_rows_index);
-    //info() << "ALL_NB_ROW = " << parallel_rows_index;
-    for (Int32 i = 0; i < my_rank; ++i)
-      own_first_index += parallel_rows_index[i];
+  if (pm->isParallel()) {
+    Int64 inclusive_row_count = nb_own_row;
+    pm->scan(Parallel::ReduceSum, ArrayView<Int64>(1, &inclusive_row_count));
+    own_first_index = static_cast<Int32>(inclusive_row_count - nb_own_row);
   }
 
   debug() << "[Hypre-Info] OwnFirstIndex=" << own_first_index << " NbOwnRow=" << nb_own_row;
@@ -241,11 +296,13 @@ _computeMatrixNumeration()
   m_first_own_row = own_first_index;
   m_nb_own_row = nb_own_row;
 
-  // TODO: Faire avec API accelerateur
-  ENUMERATE_DOF (idof, own_dofs) {
-    DoF dof = *idof;
-    m_dof_matrix_numbering[idof] = own_first_index + idof.index();
-    //info() << "Numbering dof_uid=" << dof.uniqueId() << " M=" << m_dof_matrix_numbering[idof];
+  {
+    auto command = makeCommand(queue);
+    auto numbering = Accelerator::viewOut(command, m_dof_matrix_numbering);
+    command << RUNCOMMAND_ENUMERATE(IteratorWithIndex<DoFLocalId>, dof, own_dofs)
+    {
+      numbering[dof.value()] = own_first_index + dof.index();
+    };
   }
   debug() << "[Hypre-Info] nb_own_row=" << nb_own_row << " nb_item=" << dof_family->nbItem();
   m_dof_matrix_numbering.synchronize();
@@ -272,9 +329,13 @@ void HypreSolver::
 solve(Runner runner, CSRFormatView matrix_view,
       VariableDoFReal& solution_variable, VariableDoFReal& rhs_variable,
       bool has_near_null_space, MDSpan<const Real, MDDim2> near_null_space_values,
-      Int32 near_null_space_block_size)
+      Int32 near_null_space_block_size, bool is_matrix_values_constant,
+      bool is_matrix_sparsity_constant)
 {
   const bool do_debug_print = false;
+
+  if (is_matrix_values_constant && !is_matrix_sparsity_constant)
+    ARCANE_THROW(NotSupportedException, "Cannot have constant matrix values and variable matrix sparsity.");
 
   if (has_near_null_space && m_preconditioner != preconditioner::AMG)
     ARCANE_THROW(NotSupportedException, "Hypre near-null-space vectors require the BoomerAMG preconditioner");
@@ -294,11 +355,15 @@ solve(Runner runner, CSRFormatView matrix_view,
     mpi_comm = static_cast<MPI_Comm>(arcane_comm);
 
   bool is_parallel = pm->isParallel();
-  const Int32 nb_rank = pm->commSize();
+  //const Int32 nb_rank = pm->commSize();
   const Int32 my_rank = pm->commRank();
 
-  // TODO: A ne faire qu'un fois sauf si les DoFs évoluent
-  _computeMatrixNumeration();
+  RunQueue q = makeQueue(runner);
+
+  // Compute numbering at the first solve and after clearValues().
+  // Call clearValues() on all ranks before solving with a changed DoF layout.
+  if (m_first_own_row < 0)
+    _computeMatrixNumeration(q);
 
   bool is_use_device = false;
   if (runner.isInitialized()) {
@@ -359,8 +424,17 @@ solve(Runner runner, CSRFormatView matrix_view,
 
   // setup IJ matrix A //
 
-  HYPRE_IJMatrix ij_A = nullptr;
-  HYPRE_ParCSRMatrix parcsr_A = nullptr;
+  // Reuse the matrix, solver and preconditioner if the matrix is constant
+  const bool is_constant_matix_cached_solver = is_matrix_values_constant && m_cached_solver;
+  if (!is_constant_matix_cached_solver)
+    freeCachedObjects();
+
+  HYPRE_IJMatrix& ij_A = m_ij_A;
+  HYPRE_ParCSRMatrix& parcsr_A = m_parcsr_A;
+  HYPRE_Solver& solver = m_cached_solver;
+  HYPRE_Solver& precond = m_cached_precond;
+  UniqueArray<HYPRE_IJVector>& ij_near_null_vectors = m_ij_near_null_vectors;
+  UniqueArray<HYPRE_ParVector>& par_near_null_vectors = m_par_near_null_vectors;
 
   const bool do_dump_matrix = false;
 
@@ -379,7 +453,8 @@ solve(Runner runner, CSRFormatView matrix_view,
   const int last_row = m_first_own_row + m_nb_own_row - 1;
 
   info() << "[Hypre-Info] CreateMatrix first_row=" << first_row << " last_row " << last_row;
-  hypreCheck("IJMatrixCreate", HYPRE_IJMatrixCreate(mpi_comm, first_row, last_row, first_row, last_row, &ij_A));
+  if (!is_constant_matix_cached_solver)
+    hypreCheck("IJMatrixCreate", HYPRE_IJMatrixCreate(mpi_comm, first_row, last_row, first_row, last_row, &ij_A));
 
   if (do_debug_print) {
     ENUMERATE_ (DoF, idof, dof_family->allItems().own()) {
@@ -391,16 +466,18 @@ solve(Runner runner, CSRFormatView matrix_view,
   //int* rows_nb_column_data = const_cast<int*>(csr_view.rowsNbColumn().data());
 
   Real m1 = platform::getRealTime();
-  hypreCheck("IJMatrixSetObjectType", HYPRE_IJMatrixSetObjectType(ij_A, HYPRE_PARCSR));
+  if (!is_constant_matix_cached_solver) {
+    hypreCheck("IJMatrixSetObjectType", HYPRE_IJMatrixSetObjectType(ij_A, HYPRE_PARCSR));
 #if HYPRE_RELEASE_NUMBER >= 22700
-  hypreCheck("IJMatrixInitialize_v2", HYPRE_IJMatrixInitialize_v2(ij_A, hypre_memory));
+    hypreCheck("IJMatrixInitialize_v2", HYPRE_IJMatrixInitialize_v2(ij_A, hypre_memory));
 #else
-  hypreCheck("IJMatrixInitialize", HYPRE_IJMatrixInitialize(ij_A));
+    hypreCheck("IJMatrixInitialize", HYPRE_IJMatrixInitialize(ij_A));
 #endif
+  }
   // m_csr_view.columns() use matrix coordinates local to sub-domain
   // We need to translate them to global matrix coordinates
   Span<const Int32> columns_index_span = csr_view.columns();
-  if (is_parallel) {
+  if (is_parallel && !is_constant_matix_cached_solver) {
     // TODO: Faire sur accélérateur et ne faire qu'une fois si la structure
     // ne change pas.
     Int64 nb_column = columns_index_span.size();
@@ -456,17 +533,14 @@ solve(Runner runner, CSRFormatView matrix_view,
     }
   }
 
-  if (is_parallel) {
-    // Fill 'm_parallel_rows_index' with only rows we owns
-    // NOTE: This is only needed if matrix structure has changed.
-    Int32 index = 0;
-    ENUMERATE_ (DoF, idof, dof_family->allItems()) {
-      DoF dof = *idof;
-      if (!dof.isOwn())
-        continue;
-      m_parallel_rows_index[index] = rows_index_span[idof.index()];
-      ++index;
-    }
+  if (is_parallel && !is_constant_matix_cached_solver) {
+    auto command = makeCommand(q);
+    auto numbering = Accelerator::viewIn(command, m_dof_matrix_numbering);
+    auto row_indices = Accelerator::viewOut(command, m_parallel_rows_index);
+    command << RUNCOMMAND_ENUMERATE(IteratorWithIndex<DoFLocalId>, dof, dof_family->allItems().own())
+    {
+      row_indices[dof.index()] = numbering[dof.value()];
+    };
   }
 
   // Prefetch the memory to the Device to make sure we are using
@@ -481,15 +555,15 @@ solve(Runner runner, CSRFormatView matrix_view,
   const Int32* columns_index_data = columns_index_span.data();
   const Real* matrix_values_data = matrix_values.data();
 
-  RunQueue q = makeQueue(runner);
-
   VariableDoFReal& dof_variable = solution_variable;
 
   if (is_use_device) {
     info() << "[Hypre-Info] Prefetching memory";
     q.prefetchMemory(Accelerator::MemoryPrefetchArgs(ConstMemoryView(rows_index_span)).addAsync());
-    q.prefetchMemory(Accelerator::MemoryPrefetchArgs(ConstMemoryView(columns_index_span)).addAsync());
-    q.prefetchMemory(Accelerator::MemoryPrefetchArgs(ConstMemoryView(matrix_values)).addAsync());
+    if (!is_constant_matix_cached_solver) {
+      q.prefetchMemory(Accelerator::MemoryPrefetchArgs(ConstMemoryView(columns_index_span)).addAsync());
+      q.prefetchMemory(Accelerator::MemoryPrefetchArgs(ConstMemoryView(matrix_values)).addAsync());
+    }
 
     VariableUtils::prefetchVariableAsync(rhs_variable, &q);
     VariableUtils::prefetchVariableAsync(dof_variable, &q);
@@ -497,27 +571,31 @@ solve(Runner runner, CSRFormatView matrix_view,
   //  Span<const Int32> rows_nb_column_span = csr_view.rowsNbColumn();
   if (is_use_device && is_use_device_memory) {
     _doCopy(na_rows_index, rows_index_span, &q);
-    _doCopy(na_columns_index, columns_index_span, &q);
-    _doCopy(na_matrix_values, matrix_values, &q);
-
     rows_index_data = na_rows_index.to1DSpan().data();
-    columns_index_data = na_columns_index.to1DSpan().data();
-    matrix_values_data = na_matrix_values.to1DSpan().data();
+
+    if (!is_constant_matix_cached_solver) {
+      _doCopy(na_columns_index, columns_index_span, &q);
+      _doCopy(na_matrix_values, matrix_values, &q);
+      columns_index_data = na_columns_index.to1DSpan().data();
+      matrix_values_data = na_matrix_values.to1DSpan().data();
+    }
 
     q.barrier();
   }
-  // Fill the array containing the number of columns per row
-  {
-    auto command = makeCommand(q);
-    auto rows_nb_column_data = viewOut(command, na_rows_nb_column_data);
-    //    command << RUNCOMMAND_LOOP1(i, nb_row)
-    command << RUNCOMMAND_LOOP1(iter, nb_row)
+
+  if (!is_constant_matix_cached_solver) {
+    // Fill the array containing the number of columns per row
     {
-      auto [i] = iter(); // TODO: not needed in new Arcane versions
-      rows_nb_column_data[i] = csr_view.nbColumnForRow(i);
-    };
+      auto command = makeCommand(q);
+      auto rows_nb_column_data = viewOut(command, na_rows_nb_column_data);
+      command << RUNCOMMAND_LOOP1(iter, nb_row)
+      {
+        auto [i] = iter(); // TODO: not needed in new Arcane versions
+        rows_nb_column_data[i] = csr_view.nbColumnForRow(i);
+      };
+    }
   }
-  {
+  if (!is_constant_matix_cached_solver) {
     Timer::Action ta1(tstat, "HypreLinearSystemBuildMatrix");
     // GPU pointers; efficient in large chunks //
     HYPRE_IJMatrixSetValues(ij_A,
@@ -542,23 +620,24 @@ solve(Runner runner, CSRFormatView matrix_view,
     pm->barrier();
   }
 
-  HYPRE_IJVector ij_vector_b = nullptr;
+  HYPRE_IJVector& ij_vector_b = m_ij_vector_b;
   HYPRE_ParVector parvector_b = nullptr;
-  HYPRE_IJVector ij_vector_x = nullptr;
+  HYPRE_IJVector& ij_vector_x = m_ij_vector_x;
   HYPRE_ParVector parvector_x = nullptr;
-  UniqueArray<HYPRE_IJVector> ij_near_null_vectors;
-  UniqueArray<HYPRE_ParVector> par_near_null_vectors;
 
-  hypreCheck("IJVectorCreate", HYPRE_IJVectorCreate(mpi_comm, first_row, last_row, &ij_vector_b));
-  hypreCheck("IJVectorSetObjectType", HYPRE_IJVectorSetObjectType(ij_vector_b, HYPRE_PARCSR));
+  // Vectors are created once. Initialize() below allows to update their values.
+  if (!is_constant_matix_cached_solver) {
+    hypreCheck("IJVectorCreate", HYPRE_IJVectorCreate(mpi_comm, first_row, last_row, &ij_vector_b));
+    hypreCheck("IJVectorSetObjectType", HYPRE_IJVectorSetObjectType(ij_vector_b, HYPRE_PARCSR));
+    hypreCheck("IJVectorCreate", HYPRE_IJVectorCreate(mpi_comm, first_row, last_row, &ij_vector_x));
+    hypreCheck("IJVectorSetObjectType", HYPRE_IJVectorSetObjectType(ij_vector_x, HYPRE_PARCSR));
+  }
 #if HYPRE_RELEASE_NUMBER >= 22700
   HYPRE_IJVectorInitialize_v2(ij_vector_b, hypre_memory);
 #else
   HYPRE_IJVectorInitialize(ij_vector_b);
 #endif
 
-  hypreCheck("IJVectorCreate", HYPRE_IJVectorCreate(mpi_comm, first_row, last_row, &ij_vector_x));
-  hypreCheck("IJVectorSetObjectType", HYPRE_IJVectorSetObjectType(ij_vector_x, HYPRE_PARCSR));
 #if HYPRE_RELEASE_NUMBER >= 22700
   HYPRE_IJVectorInitialize_v2(ij_vector_x, hypre_memory);
 #else
@@ -572,7 +651,10 @@ solve(Runner runner, CSRFormatView matrix_view,
   if (is_use_device) {
     _doCopy(na_rhs_values, Span<const Real>(rhs_variable.asArray()), &q);
     rhs_data = na_rhs_values.to1DSpan().data();
-    na_result_values.resize(dof_variable.asArray().size());
+    // The previous solution is the initial guess of the Krylov solver
+    _doCopy(na_result_values, Span<const Real>(dof_variable.asArray()), &q);
+    result_data = na_result_values.to1DSpan().data();
+    q.barrier();
   }
 
   Real v1 = platform::getRealTime();
@@ -592,7 +674,7 @@ solve(Runner runner, CSRFormatView matrix_view,
              HYPRE_IJVectorAssemble(ij_vector_x));
   HYPRE_IJVectorGetObject(ij_vector_x, (void**)&parvector_x);
 
-  if (has_near_null_space) {
+  if (has_near_null_space && !is_constant_matix_cached_solver) {
     const auto& modes = near_null_space_values;
     const Int32 nb_mode = modes.extent0();
     ij_near_null_vectors.resize(nb_mode);
@@ -655,8 +737,7 @@ solve(Runner runner, CSRFormatView matrix_view,
     pm->barrier();
   }
 
-  HYPRE_Solver solver = nullptr;
-  {
+  if (!is_constant_matix_cached_solver) {
     Timer::Action ta1(tstat, "HypreSetSolver");
 
     switch (m_solver) {
@@ -701,8 +782,7 @@ solve(Runner runner, CSRFormatView matrix_view,
     }
   }
 
-  HYPRE_Solver precond = nullptr;
-  {
+  if (!is_constant_matix_cached_solver) {
     Timer::Action ta1(tstat, "HypreSetPrecond");
 
     switch (m_preconditioner) {
@@ -721,9 +801,18 @@ solve(Runner runner, CSRFormatView matrix_view,
       HYPRE_BoomerAMGSetKeepTranspose(precond, 1); // for GPU the local interp. trnsp saved//
       HYPRE_BoomerAMGSetRAP2(precond, 0); // RAP in two multiplications //
 
-      if (has_near_null_space) {
+      {
+        // The near-null-space block size describes the DoF layout of the module
+        if (has_near_null_space && m_amg_block_size > 0 && m_amg_block_size != near_null_space_block_size)
+          ARCANE_FATAL("amg-block-size={0} conflicts with the near-null-space block size {1}",
+                       m_amg_block_size, near_null_space_block_size);
+        const Int32 num_functions = has_near_null_space ? near_null_space_block_size
+                                                        : math::max(m_amg_block_size, 1);
         hypreCheck("HYPRE_BoomerAMGSetNumFunctions",
-                   HYPRE_BoomerAMGSetNumFunctions(precond, near_null_space_block_size));
+                   HYPRE_BoomerAMGSetNumFunctions(precond, num_functions));
+      }
+
+      if (has_near_null_space) {
         hypreCheck("HYPRE_BoomerAMGSetNodal",
                    HYPRE_BoomerAMGSetNodal(precond, 1));
         hypreCheck("HYPRE_BoomerAMGSetInterpVectors",
@@ -817,7 +906,7 @@ solve(Runner runner, CSRFormatView matrix_view,
   }
 
   Real a1 = platform::getRealTime();
-  {
+  if (!is_constant_matix_cached_solver) {
     Timer::Action ta1(tstat, "HypreSetup");
 
     switch (m_solver) {
@@ -912,9 +1001,13 @@ solve(Runner runner, CSRFormatView matrix_view,
                HYPRE_IJVectorGetValues(ij_vector_x, nb_wanted_row,
                                        m_parallel_rows_index.to1DSpan().data(),
                                        m_result_work_values.to1DSpan().data()));
-    ENUMERATE_ (DoF, idof, dof_family->allItems().own()) {
-      dof_variable[idof] = m_result_work_values[idof.index()];
-    }
+    auto command = makeCommand(q);
+    auto result_values = Accelerator::viewIn(command, m_result_work_values);
+    auto solution = Accelerator::viewOut(command, dof_variable);
+    command << RUNCOMMAND_ENUMERATE(IteratorWithIndex<DoFLocalId>, dof, dof_family->allItems().own())
+    {
+      solution[dof.value()] = result_values[dof.index()];
+    };
   }
   else {
     hypreCheck("HYPRE_IJVectorGetValues",
@@ -922,48 +1015,7 @@ solve(Runner runner, CSRFormatView matrix_view,
                                        dof_variable.asArray().data()));
   }
 
-  // Free matrix and vectors
-  hypreCheck("IJMatrixDestroy", HYPRE_IJMatrixDestroy(ij_A));
-  hypreCheck("IJVectorDestroy", HYPRE_IJVectorDestroy(ij_vector_b));
-  hypreCheck("IJVectorDestroy", HYPRE_IJVectorDestroy(ij_vector_x));
-  {
-    // Free solver
-    switch (m_solver) {
-    case solver::CG:
-      HYPRE_ParCSRPCGDestroy(solver);
-      break;
-    case solver::GMRES:
-      HYPRE_ParCSRGMRESDestroy(solver);
-      break;
-    case solver::FGMRES:
-      HYPRE_ParCSRFlexGMRESDestroy(solver);
-      break;
-    case solver::BICGSTAB:
-      HYPRE_ParCSRBiCGSTABDestroy(solver);
-      break;
-    default:
-      ARCANE_FATAL("Hypre solver type not correct use: cg|gmres|fgmres|bicgstab");
-      break;
-    }
-  }
-  {
-    // Free preconditioner
-    switch (m_preconditioner) {
-    case preconditioner::AMG:
-      HYPRE_BoomerAMGDestroy(precond);
-      break;
-    case preconditioner::JACOBI:
-      break;
-    case preconditioner::BJACOBI:
-      HYPRE_ILUDestroy(precond);
-      break;
-    default:
-      ARCANE_FATAL("Hypre preconditioner type not correct use: amg|jacobi|bjacobi");
-      break;
-    }
-  }
-  for (HYPRE_IJVector vector : ij_near_null_vectors)
-    hypreCheck("IJVectorDestroy", HYPRE_IJVectorDestroy(vector));
+  // The matrix, vectors, solver and preconditioner are kept: see freeCachedObjects()
 }
 
 /*---------------------------------------------------------------------------*/
@@ -997,7 +1049,14 @@ class HypreDoFLinearSystemImpl
   void solve() override
   {
     m_hypre_solver->solve(runner(), this->getCSRValues(), solutionVariable(), rhsVariable(),
-                          hasNearNullSpace(), nearNullSpaceValues(), nearNullSpaceBlockSize());
+                          hasNearNullSpace(), nearNullSpaceValues(), nearNullSpaceBlockSize(),
+                          isMatrixValuesConstant(), isMatrixSparsityConstant());
+  }
+
+  void clearValues() override
+  {
+    m_hypre_solver->clearValues();
+    CsrDoFLinearSystemImpl::clearValues();
   }
 
   void setSolverCommandLineArguments(const CommandLineArguments& args) override
@@ -1042,7 +1101,14 @@ class HypreDoKDoFLinearSystemImpl
     convertToCSRMatrix();
     CsrFormatMatrixView csr_view = getCsrFormatMatrixView();
     m_hypre_solver->solve(runner(), csr_view, solutionVariable(), rhsVariable(),
-                          hasNearNullSpace(), nearNullSpaceValues(), nearNullSpaceBlockSize());
+                          hasNearNullSpace(), nearNullSpaceValues(), nearNullSpaceBlockSize(),
+                          isMatrixValuesConstant(), isMatrixSparsityConstant());
+  }
+
+  void clearValues() override
+  {
+    m_hypre_solver->clearValues();
+    DoKDoFLinearSystemImpl::clearValues();
   }
 
   void setSolverCommandLineArguments(const CommandLineArguments& args) override
@@ -1084,20 +1150,20 @@ class HypreDoFLinearSystemFactoryService
   IDoFLinearSystemImpl*
   createInstance(ISubDomain* sd, IItemFamily* dof_family, const String& solver_name) override
   {
-    return _createInstance(sd, dof_family, solver_name, eLinearSystemMatrixFormat::Csr);
+    return _createInstance(dof_family, solver_name, eLinearSystemMatrixFormat::Csr);
   }
 
   IDoFLinearSystemImpl*
   createInstance(ISubDomain* sd, IItemFamily* dof_family, const String& solver_name,
                  eLinearSystemMatrixFormat matrix_format) override
   {
-    return _createInstance(sd, dof_family, solver_name, matrix_format);
+    return _createInstance(dof_family, solver_name, matrix_format);
   }
 
  private:
 
   IDoFLinearSystemImpl*
-  _createInstance(ISubDomain* sd, IItemFamily* dof_family,
+  _createInstance(IItemFamily* dof_family,
                   const String& solver_name, eLinearSystemMatrixFormat matrix_format)
   {
     HypreSolver* x = nullptr;
@@ -1130,6 +1196,7 @@ class HypreDoFLinearSystemFactoryService
     x->setAmgInterpType(options()->amgInterpType());
     x->setAmgSmoother(options()->amgSmoother());
     x->setAmgAggLevels(options()->amgAggLevels());
+    x->setAmgBlockSize(options()->amgBlockSize());
     x->setKrylovDim(options()->krylovDim());
     x->setVerbosityLevel(options()->verbosity());
     x->setSolver(options()->solver());
